@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npm install --prefix deploy/blob --no-audit --no-fund",
-  "buildCommand": "node deploy/blob/upload.mjs",
+  "buildCommand": "echo Blob upload skipped: the archive is served from the GitHub mirror",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
