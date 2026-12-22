@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from contextlib import contextmanager
 
 import duckdb
@@ -53,7 +54,10 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_aoi_members ON aoi_members(aoi_id, rid)",
 ]
 
+TRY_AGAIN = 30.0  # seconds after a failed download before a request starts another one
+
 _lock = threading.RLock()
+_failed_at: float | None = None
 _conn: duckdb.DuckDBPyConnection | None = None
 _conn_path: str | None = None
 
@@ -67,6 +71,25 @@ def _init(conn: duckdb.DuckDBPyConnection) -> None:
     conn.execute("INSERT INTO dataset_meta VALUES ('processing_version', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [PROCESSING_VERSION])
 
 
+class ArchiveUnavailable(RuntimeError):
+    """The archive could not be downloaded. Another, smaller database would answer the same questions with other numbers."""
+
+
+def _download(path: str) -> None:
+    global _failed_at
+    from . import remote_seed
+    if _failed_at is None or time.monotonic() - _failed_at > TRY_AGAIN:
+        try:
+            remote_seed.fetch(path)
+            _failed_at = None
+            return
+        except Exception as e:
+            _failed_at = time.monotonic()
+            Path(path + ".part").unlink(missing_ok=True)
+            logging.getLogger(__name__).warning("pyrosync: archive unavailable (%s)", f"{type(e).__name__}: {str(e)[:200]}")
+    raise ArchiveUnavailable("The server could not load the fire archive. Try again in a minute.")
+
+
 def get_conn() -> duckdb.DuckDBPyConnection:
     """One process-wide connection; callers use cursor() for thread safety."""
     global _conn, _conn_path
@@ -76,12 +99,8 @@ def get_conn() -> duckdb.DuckDBPyConnection:
         if _conn is None or _conn_path != path:
             if not Path(path).exists():
                 from . import remote_seed
-                if remote_seed.configured():  # Vercel demo: full archive from Vercel Blob
-                    try:
-                        remote_seed.fetch(path)
-                    except Exception as e:  # fall back to the bundled slim database below
-                        Path(path + ".part").unlink(missing_ok=True)
-                        logging.getLogger(__name__).warning("pyrosync: Blob archive unavailable (%s); using the bundled demo database", type(e).__name__ + ": " + str(e)[:200])
+                if remote_seed.configured():  # Vercel demo: the full archive is too large for the function itself
+                    _download(path)
             if st.seed_db and not Path(path).exists():
                 import shutil
                 Path(path).parent.mkdir(parents=True, exist_ok=True)

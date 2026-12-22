@@ -3,7 +3,7 @@
 The Vercel function bundle cannot hold the full database (250 MB limit), so the Vercel build
 uploads it to Vercel Blob as xz-compressed parts (deploy/blob/upload.mjs) and the function
 downloads, decompresses and checksum-verifies it into /tmp the first time it opens the database.
-If anything fails or takes too long, the caller falls back to the bundled slim demo database.
+If anything fails or takes too long, questions are refused until a later attempt succeeds (db.ArchiveUnavailable).
 
 Configuration (environment):
   PYROSYNC_REMOTE_MANIFEST  path to deploy/blob/manifest.json (set by api/index.py)
@@ -79,6 +79,16 @@ def _get(url: str, expect: int, sha: str, deadline: float) -> bytes:
     return bytes(buf)
 
 
+def _part(url: str, expect: int, sha: str, deadline: float) -> bytes:
+    try:
+        return _get(url, expect, sha, deadline)
+    except Exception as e:
+        if time.monotonic() > deadline:
+            raise
+        log.warning("pyrosync: %s once more (%s)", url.rsplit("/", 1)[-1], type(e).__name__)
+        return _get(url, expect, sha, deadline)
+
+
 def fetch(dest: str | Path) -> dict:
     """Download the parts in parallel, stream them through one xz decompressor into dest.part, verify, rename."""
     t0 = time.monotonic()
@@ -96,7 +106,7 @@ def fetch(dest: str | Path) -> dict:
     h = hashlib.sha256()
     n = 0
     with ThreadPoolExecutor(max_workers=len(man["parts"])) as pool:
-        futs = [pool.submit(_get, base + prefix + p["name"], p["bytes"], p["sha256"], deadline) for p in man["parts"]]
+        futs = [pool.submit(_part, base + prefix + p["name"], p["bytes"], p["sha256"], deadline) for p in man["parts"]]
         with open(tmp, "wb") as out:
             for f in futs:  # in order: part-00, part-01, ...
                 data = f.result()

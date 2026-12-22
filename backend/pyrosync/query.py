@@ -6,8 +6,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+import numpy as np
+
 from . import aoi as A
 from . import cache
+from . import columns as C
 from . import normalize as N
 from .config import PROCESSING_VERSION
 from .db import cursor, get_revision
@@ -27,6 +30,21 @@ GRID_DOC = {
     "note": "Degree cells are not equal-area: a 0.1° cell is about 11.1 km tall everywhere but its width shrinks with cos(latitude).",
 }
 DAY_DOC = "Daily bins use UTC calendar days: observations with acquisition timestamps in [D 00:00 UTC, D+1 00:00 UTC)."
+
+
+FIRST_DAY, LAST_DAY = date(2000, 1, 1), date(2100, 12, 31)  # the archive starts in November 2000; a table of days for the year 9999 would fill the memory
+
+
+def check_day(day: date) -> date:
+    if not FIRST_DAY <= day <= LAST_DAY:
+        raise ValueError(f"dates must lie between {FIRST_DAY.year} and {LAST_DAY.year}")
+    return day
+
+
+def check_year(year: int) -> int:
+    if not FIRST_DAY.year <= year <= LAST_DAY.year:
+        raise ValueError(f"years must lie between {FIRST_DAY.year} and {LAST_DAY.year}")
+    return year
 
 
 class Filters(BaseModel):
@@ -70,6 +88,8 @@ class Filters(BaseModel):
             raise ValueError("end date is before start date")
         if (self.end - self.start).days > 366 * 40:
             raise ValueError("date range too long")
+        check_day(self.start)
+        check_day(self.end)
         return self
 
     def key(self) -> dict:
@@ -82,55 +102,6 @@ class Filters(BaseModel):
             if any(N.PLATFORM_SERIES[p] == s for p in self.platforms):
                 out.append(s)
         return out
-
-
-def cell_sql(grid: float, alias: str = "o") -> tuple[str, str, str]:
-    r = GRID_R[grid]
-    ncols = 36_000_000 // r
-    nrows = 18_000_000 // r
-    ci = f"least(({alias}.lon_e5::BIGINT + 18000000) // {r}, {ncols - 1})"
-    cj = f"least(({alias}.lat_e5::BIGINT + 9000000) // {r}, {nrows - 1})"
-    return ci, cj, f"(({cj}) * {ncols} + ({ci}))"
-
-
-def filtered_sql(f: Filters, start: date | None = None, end: date | None = None, *, apply_quality: bool = True,
-                 extra_where: str = "", extra_params: list | None = None) -> tuple[str, list]:
-    """SQL for filtered observations (alias o). AOI filtering happens BEFORE any aggregation."""
-    params: list = []
-    joins = ""
-    if f.aoi and f.aoi != "none":
-        A.ensure_members(f.aoi)
-        joins = " JOIN aoi_members m ON m.rid = o.rid AND m.aoi_id = ?"
-        params.append(f.aoi)
-    where = ["NOT o.superseded", "o.acq_date BETWEEN ? AND ?"]
-    params += [start or f.start, end or f.end]
-    if not f.platforms:
-        where.append("FALSE")
-    else:
-        where.append("o.platform IN (" + ",".join("?" * len(f.platforms)) + ")")
-        params += f.platforms
-    if apply_quality:
-        where.append("(o.instrument <> 'MODIS' OR o.conf_num >= ?)")
-        params.append(f.modis_min_conf)
-        if f.viirs_conf:
-            where.append("(o.instrument <> 'VIIRS' OR o.conf_cat IN (" + ",".join("?" * len(f.viirs_conf)) + "))")
-            params += list(f.viirs_conf)
-        else:
-            where.append("o.instrument <> 'VIIRS'")
-        codes = [int(t) for t in f.types if t != "unknown"]
-        tparts = []
-        if codes:
-            tparts.append("o.type_code IN (" + ",".join("?" * len(codes)) + ")")
-            params += codes
-        if "unknown" in f.types:
-            tparts.append("(o.type_code IS NULL OR o.type_code NOT IN (0,1,2,3))")
-        where.append("(" + (" OR ".join(tparts) if tparts else "FALSE") + ")")
-        where.append("(o.daynight IS NULL OR o.daynight IN (" + ",".join("?" * len(f.daynight)) + "))" if f.daynight else "FALSE")
-        params += list(f.daynight)
-    if extra_where:
-        where.append(extra_where)
-        params += extra_params or []
-    return f"SELECT o.* FROM observations o{joins} WHERE " + " AND ".join(where), params
 
 
 def filter_disclosure(f: Filters) -> dict:
@@ -301,48 +272,39 @@ def daily(f: Filters) -> dict:
     return cache.get_or_compute(cache.make_key("daily", rev, f.key()), lambda: _daily(f))
 
 
+def _or_none(values: np.ndarray, digits: int | None = None) -> list[float | None]:
+    """A column of numbers as JSON has it: None where no record states a value."""
+    out = values.tolist()
+    return [None if v != v else (v if digits is None else round(v, digits)) for v in out]
+
+
 def _daily(f: Filters) -> dict:
-    sql, params = filtered_sql(f)
-    usql, uparams = filtered_sql(f, apply_quality=False)
-    _, _, cell = cell_sql(f.grid)
-    with cursor() as cur:
-        rows = cur.execute(f"""WITH f AS ({sql}), g AS (SELECT acq_date, series, platform, {cell} AS cid, frp, daynight FROM f o)
-            SELECT acq_date, series, count(*), count(DISTINCT cid), sum(frp), avg(frp), max(frp), median(frp),
-                   count(*) FILTER (WHERE daynight = 'D'), count(*) FILTER (WHERE daynight = 'N'),
-                   count(*) FILTER (WHERE platform = 'Terra'), count(*) FILTER (WHERE platform = 'Aqua'), count(frp)
-            FROM g GROUP BY ALL
-            UNION ALL
-            SELECT acq_date, 'UNION', count(*), count(DISTINCT cid), sum(frp), avg(frp), max(frp), median(frp),
-                   count(*) FILTER (WHERE daynight = 'D'), count(*) FILTER (WHERE daynight = 'N'), NULL, NULL, count(frp)
-            FROM g GROUP BY ALL""", params).fetchall()
-        urows = cur.execute(f"SELECT acq_date, series, count(*) FROM ({usql}) o GROUP BY ALL", uparams).fetchall()
-    ndays = (f.end - f.start).days + 1
+    ndays, first = (f.end - f.start).days + 1, C.day_number(f.start)
     dates = [f.start + timedelta(days=i) for i in range(ndays)]
-    idx = {d: i for i, d in enumerate(dates)}
+    kinds = len(N.SERIES)
+    p = C.Picked(C.select(f))
+    day = p.day - first
+    group = day * kinds + p.series
+    light = np.bincount(group * 4 + p.light, minlength=ndays * kinds * 4).reshape(ndays, kinds, 4)
+    plat = np.bincount(day * len(C.PLATFORMS) + p.platform, minlength=ndays * len(C.PLATFORMS)).reshape(ndays, -1)
+    cells, union = C.distinct_cells(day, p, GRID_R[f.grid], ndays)
+    power = {k: v.reshape(ndays, kinds) for k, v in C.power_by_group(group, p.frp, ndays * kinds).items()}
+    every = C.Picked(C.select(f, quality=False))
+    unfiltered = np.bincount((every.day - first) * kinds + every.series, minlength=ndays * kinds).reshape(ndays, kinds)
+    out: dict[str, dict] = {}
+    for s in f.series:
+        k = N.SERIES.index(s)
+        out[s] = {"detections": light[:, k].sum(axis=1).tolist(), "cells": cells[:, k].tolist(), "day": light[:, k, 0].tolist(), "night": light[:, k, 1].tolist(),
+                  "frp_sum": _or_none(power["sum"][:, k], 3), "frp_mean": _or_none(power["mean"][:, k], 3), "frp_max": _or_none(power["max"][:, k]),
+                  "frp_median": _or_none(power["median"][:, k]), "unfiltered": unfiltered[:, k].tolist(),
+                  "status": [None] * ndays, "status_origin": [None] * ndays, "frp_n": power["n"][:, k].tolist()}
+        if s == "MODIS":
+            out[s] |= {"terra": plat[:, C.PLATFORMS.index("Terra")].tolist(), "aqua": plat[:, C.PLATFORMS.index("Aqua")].tolist()}
     series_keys = f.series + (["UNION"] if f.series else [])
-    out = {s: {k: [0] * ndays for k in ("detections", "cells", "day", "night")} | {k: [None] * ndays for k in ("frp_sum", "frp_mean", "frp_max", "frp_median")}
-           | {"unfiltered": [0] * ndays, "status": [None] * ndays, "status_origin": [None] * ndays, "frp_n": [0] * ndays} for s in series_keys}
-    for s in series_keys:
-        if s == "MODIS":
-            out[s]["terra"] = [0] * ndays
-            out[s]["aqua"] = [0] * ndays
-    for d, s, n, c, fs, fm, fx, fmed, dn, nn, terra, aqua, frpn in rows:
-        if s not in out:
-            continue
-        i = idx[d]
-        o = out[s]
-        o["detections"][i] = n; o["cells"][i] = c; o["day"][i] = dn; o["night"][i] = nn
-        o["frp_sum"][i] = round(fs, 3) if fs is not None else None
-        o["frp_mean"][i] = round(fm, 3) if fm is not None else None
-        o["frp_max"][i] = fx
-        o["frp_median"][i] = fmed
-        o["frp_n"][i] = frpn
-        if s == "MODIS":
-            o["terra"][i] = terra; o["aqua"][i] = aqua
-    for d, s, n in urows:
-        if s in out:
-            out[s]["unfiltered"][idx[d]] += n
-            out["UNION"]["unfiltered"][idx[d]] += n
+    if f.series:
+        # The union is defined only for occupied cells; raw MODIS + VIIRS counts and FRP are never combined.
+        out["UNION"] = {k: [None] * ndays for k in ("detections", "day", "night", "frp_sum", "frp_mean", "frp_max", "frp_median", "unfiltered",
+                                                    "status", "status_origin", "frp_n")} | {"cells": union.tolist()}
     ctx = coverage_context(f)
     for s in f.series:
         for i, d in enumerate(dates):
@@ -361,10 +323,6 @@ def _daily(f: Filters) -> dict:
                 u["status"][i] = "zero_reported"
             else:
                 u["status"][i] = "unknown"
-    if "UNION" in out:
-        # The union is defined only for occupied cells; raw MODIS + VIIRS counts and FRP are never combined.
-        for k in ("detections", "day", "night", "frp_sum", "frp_mean", "frp_max", "frp_median", "frp_n", "unfiltered"):
-            out["UNION"][k] = [None] * ndays
     return envelope(f, METRICS, dates=[d.isoformat() for d in dates], series=out,
                     series_labels={s: N.SERIES_LABEL[s] for s in series_keys}, status_doc=STATUS_DOC, grid_doc=GRID_DOC)
 
@@ -379,16 +337,11 @@ def daily_counts(f: Filters) -> dict:
 
 
 def _daily_counts(f: Filters) -> dict:
-    sql, params = filtered_sql(f)
-    with cursor() as cur:
-        rows = cur.execute(f"SELECT acq_date, platform, count(*) FROM ({sql}) o GROUP BY ALL", params).fetchall()
-    ndays = (f.end - f.start).days + 1
+    ndays, first = (f.end - f.start).days + 1, C.day_number(f.start)
     dates = [f.start + timedelta(days=i) for i in range(ndays)]
-    idx = {d: i for i, d in enumerate(dates)}
-    plat = {p: [0] * ndays for p in f.platforms}
-    for d, p, n in rows:
-        if p in plat:
-            plat[p][idx[d]] = n
+    p = C.Picked(C.select(f))
+    n = np.bincount((p.day - first) * len(C.PLATFORMS) + p.platform, minlength=ndays * len(C.PLATFORMS)).reshape(ndays, -1)
+    plat = {name: n[:, C.PLATFORMS.index(name)].tolist() for name in f.platforms}
     ctx = coverage_context(f)
     status = {}
     for s in f.series:
@@ -422,45 +375,40 @@ def frame_cells(f: Filters, day: date, mode: int, bbox: tuple[float, float, floa
     return cache.get_or_compute(key, lambda: _frame_cells(f, day, mode, bbox, limit))
 
 
-def _bbox_where(bbox):
-    if not bbox:
-        return "", []
-    w, s, e, n = bbox
-    return "o.lon BETWEEN ? AND ? AND o.lat BETWEEN ? AND ?", [w, e, s, n]
-
-
 def _frame_cells(f: Filters, day: date, mode: int, bbox, limit: int) -> dict:
     a, b = frame_window(day, mode)
-    ew, ep = _bbox_where(bbox)
-    sql, params = filtered_sql(f, a, b, extra_where=ew, extra_params=ep)
-    ci, cj, _ = cell_sql(f.grid)
-    series = f.series
-    sel = ", ".join(f"count(*) FILTER (WHERE series = '{s}') AS \"{s}\"" for s in series) or "0 AS none"
-    with cursor() as cur:
-        total = cur.execute(f"SELECT count(DISTINCT ({cj}) * 100000000 + ({ci})) FROM ({sql}) o", params).fetchone()[0]
-        rows = cur.execute(f"""SELECT {ci} AS ci, {cj} AS cj, count(*) AS n, {sel}, max(frp), sum(frp), count(DISTINCT acq_date), min(acq_date), max(acq_date)
-            FROM ({sql}) o GROUP BY ALL ORDER BY n DESC, ci, cj LIMIT ?""", params + [limit]).fetchall()  # n: ordering only, not returned
-        summ = cur.execute(f"""SELECT series, count(*), count(DISTINCT ({cj}) * 100000000 + ({ci})), sum(frp), max(frp),
-                count(*) FILTER (WHERE daynight='D'), count(*) FILTER (WHERE daynight='N') FROM ({sql}) o GROUP BY 1""", params).fetchall()
-        union = cur.execute(f"SELECT NULL, count(DISTINCT ({cj}) * 100000000 + ({ci})) FROM ({sql}) o", params).fetchone()
-    nsel = len(series)
+    series, kinds, ncols = f.series, len(N.SERIES), 36_000_000 // GRID_R[f.grid]
+    p = C.Picked(C.in_box(C.select(f, a, b), bbox))
+    ids, of = np.unique(p.cell(GRID_R[f.grid]), return_inverse=True)
+    total = len(ids)
+    by = np.bincount(of * kinds + p.series, minlength=total * kinds).reshape(total, kinds)
+    since = p.day - C.day_number(a)
+    burned = np.zeros((total, mode), bool)
+    burned[of, since] = True
+    power = C.power_by_group(of, p.frp, total)
+    rows, cols = np.divmod(ids, ncols)
+    order = np.lexsort((rows, cols, -by.sum(axis=1)))[:limit]
+    pick = [N.SERIES.index(s) for s in series]
     cells = []
-    for r in rows:
-        by = {s: r[3 + k] for k, s in enumerate(series)}
+    for k, ci, cj, counts, top, total_frp, days, first, last in zip(
+            order.tolist(), cols[order].tolist(), rows[order].tolist(), by[order][:, pick].tolist(), _or_none(power["max"][order]), _or_none(power["sum"][order], 2),
+            burned[order].sum(axis=1).tolist(), burned[order].argmax(axis=1).tolist(), (mode - 1 - burned[order][:, ::-1].argmax(axis=1)).tolist()):
         # Per-sensor counts only: raw MODIS and VIIRS detections are never added together.
-        cells.append({"ci": r[0], "cj": r[1], "by_series": by, "sensors_detecting": sum(1 for v in by.values() if v),
-                      "frp_max": r[3 + nsel], "frp_sum": round(r[4 + nsel], 2) if r[4 + nsel] is not None else None,
-                      "days": r[5 + nsel], "first": r[6 + nsel].isoformat(), "last": r[7 + nsel].isoformat()})
-    summary = {s: {"detections": 0, "cells": 0, "frp_sum": None, "frp_max": None, "day": 0, "night": 0} for s in series}
-    for s, n, c, fs, fx, dn, nn in summ:
-        summary[s] = {"detections": n, "cells": c, "frp_sum": round(fs, 2) if fs is not None else None, "frp_max": fx, "day": dn, "night": nn}
+        cells.append({"ci": ci, "cj": cj, "by_series": dict(zip(series, counts)), "sensors_detecting": sum(1 for v in counts if v),
+                      "frp_max": top, "frp_sum": total_frp, "days": days,
+                      "first": (a + timedelta(days=first)).isoformat(), "last": (a + timedelta(days=last)).isoformat()})
+    each = C.power_by_group(p.series, p.frp, kinds)
+    light = np.bincount(p.series * 4 + p.light, minlength=kinds * 4).reshape(kinds, 4)
+    fs, fx = _or_none(each["sum"], 2), _or_none(each["max"])
+    summary = {s: {"detections": int(by[:, k].sum()), "cells": int(np.count_nonzero(by[:, k])), "frp_sum": fs[k], "frp_max": fx[k],
+                   "day": int(light[k, 0]), "night": int(light[k, 1])} for s, k in zip(series, pick)}
     return envelope(f, {"cells": "Cells occupied during the frame window. Cell counts in the window are distinct cells over the whole window, "
                                  "not sums of daily counts.", **METRICS},
                     frame={"date": day.isoformat(), "mode_days": mode, "start": a.isoformat(), "end": b.isoformat(),
                            "label": f"{a.isoformat()} 00:00 – {b.isoformat()} 23:59 UTC" if mode > 1 else f"{b.isoformat()} 00:00–24:00 UTC",
                            "utc_interval": [f"{a.isoformat()}T00:00:00Z", f"{(b + timedelta(days=1)).isoformat()}T00:00:00Z"]},
                     grid_size=f.grid, cells=cells, cells_total=total, truncated=total > len(cells), viewport=bbox,
-                    summary=summary, union={"cells": union[1], "definition": METRICS["union_cells"]})
+                    summary=summary, union={"cells": total, "definition": METRICS["union_cells"]})
 
 
 POINT_FIELDS = ["rid", "acq_date", "acq_hhmm", "lat", "lon", "instrument", "platform", "series", "source_product", "stream", "version",
@@ -468,13 +416,22 @@ POINT_FIELDS = ["rid", "acq_date", "acq_hhmm", "lat", "lon", "instrument", "plat
                 "viirs_bright_ti4", "viirs_bright_ti5", "source_file", "source_row", "batch_id"]
 
 
-def points(f: Filters, start: date, end: date, bbox=None, limit: int = 5000, offset: int = 0, include_filtered_out: bool = False) -> dict:
-    ew, ep = _bbox_where(bbox)
-    sql, params = filtered_sql(f, start, end, apply_quality=not include_filtered_out, extra_where=ew, extra_params=ep)
-    cols = ", ".join(f"o.{c}" for c in POINT_FIELDS)
+def records(ids: np.ndarray, fields: list[str], at_once: int = 50_000):
+    """The rows of these record ids. `ids` come in time order; each part is fetched and sorted by itself, so memory stays small."""
+    c = C.columns()
+    picked = ", ".join(f"o.{x}" for x in fields)
     with cursor() as cur:
-        total = cur.execute(f"SELECT count(*) FROM ({sql}) o", params).fetchone()[0]
-        rows = cur.execute(f"SELECT {cols} FROM ({sql}) o ORDER BY o.acq_ts, o.rid LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
+        for k in range(0, len(ids), at_once):
+            part = ids[k:k + at_once]
+            days = c.day[part - c.first]
+            yield from cur.execute(f"""SELECT {picked} FROM observations o WHERE o.acq_date BETWEEN ? AND ? AND o.rid IN (SELECT unnest(?::BIGINT[]))
+                ORDER BY o.acq_ts, o.rid""", [C.date_of(days.min()), C.date_of(days.max()), part.tolist()]).fetchall()
+
+
+def points(f: Filters, start: date, end: date, bbox=None, limit: int = 5000, offset: int = 0, include_filtered_out: bool = False) -> dict:
+    ids = C.in_time_order(C.in_box(C.select(f, start, end, quality=not include_filtered_out), bbox))
+    total = len(ids)
+    rows = records(ids[offset:offset + limit], POINT_FIELDS)
     recs = []
     for r in rows:
         d = dict(zip(POINT_FIELDS, r))
@@ -493,16 +450,35 @@ def history(f: Filters) -> dict:
     return cache.get_or_compute(cache.make_key("history", get_revision(), f.key()), lambda: _history(f))
 
 
+def _per_period(f: Filters, period_of_day: np.ndarray) -> tuple[np.ndarray, dict[str, np.ndarray], np.ndarray, dict[str, np.ndarray]]:
+    """Counts, radiative power and distinct cells per (period, series) and the distinct cells per period; one period number per day of the range."""
+    p, kinds = C.Picked(C.select(f)), len(N.SERIES)
+    periods = int(period_of_day.max()) + 1
+    at = period_of_day[p.day - C.day_number(f.start)]
+    group = at * kinds + p.series
+    cells, union = C.distinct_cells(at, p, GRID_R[f.grid], periods)
+    n = np.bincount(group, minlength=periods * kinds).reshape(periods, kinds)
+    return n, {k: v.reshape(periods, kinds) for k, v in C.power_by_group(group, p.frp, periods * kinds).items()}, cells, union
+
+
 def _history(f: Filters) -> dict:
-    sql, params = filtered_sql(f)
-    _, _, cell = cell_sql(f.grid)
-    with cursor() as cur:
-        rows = cur.execute(f"""WITH g AS (SELECT year(acq_date) y, month(acq_date) m, series, {cell} cid, frp FROM ({sql}) o)
-            SELECT y, m, series, count(*), count(DISTINCT cid), sum(frp), max(frp) FROM g GROUP BY ALL
-            UNION ALL SELECT y, m, 'UNION', count(*), count(DISTINCT cid), sum(frp), max(frp) FROM g GROUP BY ALL""", params).fetchall()
-        yrows = cur.execute(f"""WITH g AS (SELECT year(acq_date) y, series, {cell} cid FROM ({sql}) o)
-            SELECT y, series, count(DISTINCT cid) FROM g GROUP BY ALL
-            UNION ALL SELECT y, 'UNION', count(DISTINCT cid) FROM g GROUP BY ALL""", params).fetchall()
+    days = [f.start + timedelta(days=i) for i in range((f.end - f.start).days + 1)]
+    month_of = np.array([(d.year - f.start.year) * 12 + d.month - f.start.month for d in days])
+    year_of = np.array([d.year - f.start.year for d in days])
+    n, power, cells, union = _per_period(f, month_of)
+    _, _, ycells, yunion = _per_period(f, year_of)
+    rows, yrows = [], []
+    for k in range(len(n)):
+        y, m = divmod(f.start.year * 12 + f.start.month - 1 + k, 12)
+        for s in f.series:
+            j = N.SERIES.index(s)
+            if n[k, j]:
+                fs, fx = float(power["sum"][k, j]), float(power["max"][k, j])
+                rows.append((y, m + 1, s, int(n[k, j]), int(cells[k, j]), None if fs != fs else fs, None if fx != fx else fx))
+        if union[k]:
+            rows.append((y, m + 1, "UNION", 0, int(union[k]), None, None))
+    for k in range(len(yunion)):
+        yrows += [(f.start.year + k, s, int(ycells[k, N.SERIES.index(s)])) for s in f.series] + [(f.start.year + k, "UNION", int(yunion[k]))]
     d = daily(f)
     dates = [date.fromisoformat(x) for x in d["dates"]]
     series_keys = list(d["series"].keys())

@@ -98,44 +98,44 @@ def _cache_path(source: str, bbox, d: date, n: int) -> Path:
 
 
 def fetch_window(client: httpx.Client, key: str, source: str, bbox, d: date, n: int, cancel: threading.Event | None = None,
-                 sleep=time.sleep) -> str:
+                 sleep=time.sleep, tries: int = MAX_RETRIES + 1, timeout: float = 60) -> str:
     s = get_settings()
     area = ",".join(f"{x:g}" for x in bbox)
     url = f"{s.firms_base_url}/api/area/csv/{key}/{source}/{area}/{n}/{d.isoformat()}"
     delay = 2.0
     last = ""
-    for attempt in range(MAX_RETRIES + 1):
+    for attempt in range(tries):
         if cancel is not None and cancel.is_set():
             raise FirmsError("cancelled")
         try:
-            r = client.get(url, timeout=60)
+            r = client.get(url, timeout=timeout)
         except httpx.HTTPError as e:
             last = f"network error: {type(e).__name__}"
-            if attempt < MAX_RETRIES:
+            if attempt + 1 < tries:
                 sleep(delay); delay *= 2
                 continue
-            raise FirmsError(f"Network failure contacting FIRMS after {MAX_RETRIES + 1} attempts ({last}). Check your internet connection.") from None
+            raise FirmsError(f"Network failure contacting FIRMS after {tries} attempt{'s' if tries > 1 else ''} ({last}). Check your internet connection.") from None
         body = r.text
         low = body[:300].lower()
         if "invalid map_key" in low or "invalid api call" in low and "key" in low or r.status_code in (401, 403):
             raise FirmsError("FIRMS rejected the MAP_KEY (invalid or inactive). Check FIRMS_MAP_KEY in your .env file.")
         if r.status_code == 429 or "exceeding allowed transaction limit" in low or "transaction limit" in low:
             last = "rate limit"
-            if attempt < MAX_RETRIES:
+            if attempt + 1 < tries:
                 sleep(max(delay, 30)); delay *= 2
                 continue
             raise FirmsError("FIRMS transaction limit reached (5000 transactions per 10 minutes per key). Wait and retry; cached windows will be reused.")
         if r.status_code >= 500:
             last = f"HTTP {r.status_code}"
-            if attempt < MAX_RETRIES:
+            if attempt + 1 < tries:
                 sleep(delay); delay *= 2
                 continue
             raise FirmsError(f"FIRMS server error ({last}).")
         if r.status_code != 200:
-            raise FirmsError(redact(f"FIRMS returned HTTP {r.status_code}: {body[:200]}", key))
+            raise FirmsError(f"FIRMS returned HTTP {r.status_code}: {redact(body, key)[:200]}")
         first = body.lstrip().split("\n", 1)[0].lower()
         if "latitude" not in first or "longitude" not in first:
-            raise FirmsError(redact(f"Unexpected FIRMS response for {source} {d.isoformat()}: {body[:200].strip()}", key))
+            raise FirmsError(f"Unexpected FIRMS response for {source} {d.isoformat()}: {redact(body, key)[:200].strip()}")
         return body
     raise FirmsError(last)  # pragma: no cover
 
@@ -218,7 +218,7 @@ def availability(client: httpx.Client | None = None) -> dict:
         r = client.get(f"{s.firms_base_url}/api/data_availability/csv/{key}/ALL", timeout=30)
         text = r.text
         if r.status_code != 200 or "invalid" in text[:200].lower():
-            return {"configured": True, "ok": False, "message": redact(f"FIRMS availability check failed (HTTP {r.status_code}): {text[:160]}", key)}
+            return {"configured": True, "ok": False, "message": f"FIRMS availability check failed (HTTP {r.status_code}): {redact(text, key)[:160]}"}
         import csv
         rows = list(csv.DictReader(io.StringIO(text)))
         return {"configured": True, "ok": True, "rows": rows}

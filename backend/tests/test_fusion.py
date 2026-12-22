@@ -118,6 +118,22 @@ def test_coefficients_eligibility_and_gate(built):
     assert m["coverage"]["status"] == "not_verified"
 
 
+def test_a_failed_national_model_is_an_error_and_not_an_answer(built, monkeypatch):
+    f, whole = F(aoi="region:kalimantan"), FU._model
+    right = FU.model(f)["eligible"]
+    cache.invalidate()
+
+    def out_of_memory(g):
+        if g.aoi == FU.NATIONAL_AOI:
+            raise MemoryError
+        return whole(g)
+    with monkeypatch.context() as m:
+        m.setattr(FU, "_model", out_of_memory)
+        with pytest.raises(MemoryError):
+            FU.model(f)
+    assert FU.model(f)["eligible"] == right  # nothing wrong was kept
+
+
 def test_fused_is_calibrated_mean_never_raw_sum(built):
     d = FU.series(F(), "day")
     i = (date(2021, 3, 3) - START).days
@@ -184,6 +200,31 @@ def test_held_out_data_never_used_in_fit(built, tmp_path):
     # and the drift is caught: S-NPP fails its pairwise gate, so it is no longer fused
     assert d["pairs"]["SNPP"]["gate"]["status"] == "not_validated"
     assert "SNPP" not in d["eligible"]
+
+
+def test_left_out_days_add_up_to_the_yearly_test(built):
+    """The daily answer is the same rolling-origin test: its sums per year are the ones in the report, and Aqua never enters its own estimate."""
+    years = {y["year"]: y for y in FU.report(F())["validation"]["rolling_origin"]["years"]}
+    left = FU.left_out(F())
+    assert left["available"] and left["reference"] == "Aqua" and len(left["aqua"]) == len(left["estimate"])
+    first, sums = date.fromisoformat(left["start"]), {}
+    for i, (a, e) in enumerate(zip(left["aqua"], left["estimate"])):
+        assert (a is None) == (e is None)  # a day is tested as a whole or not at all
+        if a is not None:
+            y = (first + timedelta(days=i)).year
+            sums[y] = (sums.get(y, (0, 0))[0] + a, sums.get(y, (0, 0))[1] + e)
+    assert first.year == min(years) and sums.keys() == years.keys()
+    for y, (aqua, estimate) in sums.items():
+        assert aqua == years[y]["sum_aqua"]
+        assert estimate == pytest.approx(years[y]["sum_estimate"], abs=0.005 * years[y]["test_days"] + 1e-6)
+    assert first + timedelta(days=len(left["aqua"]) - 1) == END  # the record ends the test, whatever range is on display
+
+
+def test_left_out_without_a_reference_says_so(env):
+    write_csv(env / "in" / "VIIRS_SNPP_SP" / "SYNTHETIC_TEST_FIXTURE_snpp.csv", VIIRS_HDR, [viirs_row(date="2019-03-01"), viirs_row(date="2019-03-02")])
+    do_import([env / "in"])
+    left = FU.left_out(F(end=date(2019, 3, 2)))
+    assert not left["available"] and left["reason"] and left["aqua"] == [] and left["start"] is None
 
 
 def test_frame_cells_add_up_to_fused_total(built):
@@ -276,6 +317,8 @@ def test_fusion_api(built):
     mp = c.get(f"/api/fusion/map?{QS}&date=2021-03-03&mode=1").json()
     assert mp["label"] == "Experimental Harmonized Activity Index" and mp["cells"]
     assert c.get(f"/api/fusion/map?{QS}&date=2021-03-03&mode=5").status_code == 422
+    lo = c.get(f"/api/fusion/left-out?{QS}")
+    assert lo.status_code == 200 and lo.json()["available"]
     rg = c.get(f"/api/fusion/regions?{QS}&grid_deg=1&min_days=5")
     assert rg.status_code == 200
     assert c.get(f"/api/fusion/regions?{QS}&grid_deg=3").status_code == 422

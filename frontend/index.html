@@ -1,14 +1,58 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>PyroSync: 26 years of fire in Indonesia on one scale</title>
+    <meta name="description" content="10.9 million NASA fire detections over Indonesia, November 2000 to November 2026, on a globe with the satellites that made them. MODIS and VIIRS counts are put on one scale, and the test of that scale is shown." />
+    <meta name="theme-color" content="#05070a" />
+    <link rel="canonical" href="https://nasa-pyro-sync.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nasa-pyro-sync.vercel.app/" />
+    <meta property="og:title" content="PyroSync: 26 years of fire in Indonesia on one scale" />
+    <meta property="og:description" content="10.9 million NASA fire detections on a globe with the satellites that made them. Independent prototype for the NASA Space Apps Challenge." />
+    <meta property="og:image" content="https://nasa-pyro-sync.vercel.app/poster/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Indonesia from orbit at sunrise, with its fires of 7 October 2026 as orange points" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="PyroSync — fire history, in context. Independent hackathon prototype using NASA FIRMS data." />
-    <title>PyroSync — Fire history, in context</title>
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2" />
+    <style>
+      /* the first picture, until the globe has drawn its own */
+      #poster { position: fixed; inset: 0; height: 100lvh; background: #05070a; }
+      #poster[hidden], .linked #poster, .linked #first { display: none; }
+      #poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    </style>
+    <script>
+      // A link to a page skips the opening, and a chosen light theme holds from the first moment
+      (function (root, hash) {
+        if (hash.length < 2) return
+        root.classList.add('linked')
+        try { if (localStorage.getItem('pyrosync-theme-2') === 'light' && !/page=(explore|story)/.test(hash)) root.classList.remove('dark') } catch (e) { /* no storage: dark */ }
+      })(document.documentElement, location.hash)
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <picture id="poster">
+      <source media="(orientation: portrait)" srcset="/poster/portrait.webp" width="1080" height="1440" />
+      <img src="/poster/wide.webp" width="2100" height="900" fetchpriority="high" alt="Indonesia from orbit at sunrise, with its fires of 7 October 2026 as orange points" />
+    </picture>
+    <div id="root">
+      <!-- the words of the opening (src/story/Story.tsx, Title) before the program has loaded -->
+      <main id="first" class="relative isolate overflow-x-clip text-ink">
+        <div aria-hidden="true" class="absolute inset-x-0 top-0 hidden h-svh bg-gradient-to-l from-[rgba(5,7,10,.88)] via-[rgba(5,7,10,.66)] via-45% to-transparent to-80% beside:max-lg:block"></div>
+        <div class="relative flex min-h-svh flex-col justify-between gap-6 px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-[4.75rem] md:px-8 md:pb-10 beside:px-12 beside:pt-[6.25rem] short:pt-16">
+          <h1 class="display max-w-[14ch] text-[clamp(2.35rem,5.1vw,5rem)] md:max-w-[20ch]">Indonesia's fires, as five satellites saw them</h1>
+          <div class="words over max-w-[25rem] beside:self-end">
+            <p class="text-[15px] leading-relaxed text-ink/95 beside:text-[17px]">PyroSync puts 26 years of NASA fire detections on one globe and one scale, so a day in 2002 can be compared with a day in 2026.</p>
+            <div class="mt-5 h-12"><a href="#page=explore" class="btn btn-primary h-12 px-4 text-sm sm:px-5 sm:text-[15px]">Open the globe</a></div>
+            <p class="mt-4 text-[13px] leading-relaxed text-ink/75">Seen from above Sumatra at sunrise, 21:07 UTC on 7 October 2026. Orange points are fire detections, white ones are city lights.</p>
+            <noscript><p class="mt-4 text-[13px]">The globe and the analysis need JavaScript.</p></noscript>
+          </div>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

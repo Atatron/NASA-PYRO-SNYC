@@ -36,7 +36,9 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import aggregate as AG
+from .aoi import AOIError
 from . import cache
+from . import columns as C
 from . import normalize as N
 from . import query as Q
 from .db import cursor, get_revision
@@ -202,6 +204,41 @@ def _metrics(pred, obs) -> dict:
 
 
 # ------------------------------------------------------------------ validation of the fused product
+def _rolling_origin(arr: dict, eligible: list[str]) -> tuple[list[dict], np.ndarray]:
+    """Every calendar year estimated without Aqua, with ratios fitted on the years before it. Returns one row per year and the
+    daily estimates (NaN on days that were not tested)."""
+    dates, X, K = arr["dates"], arr["X"], arr["K"]
+    A, KA = X[REFERENCE], K[REFERENCE]
+    nd = len(dates)
+    di = np.arange(nd)
+    roll = []
+    oos = np.full(nd, np.nan)
+    for y in range(dates[0].year + 1, dates[-1].year + 1):
+        a_ = max(0, (date(y, 1, 1) - dates[0]).days)
+        b_ = min((date(y + 1, 1, 1) - dates[0]).days, nd)
+        before = di < a_
+        cy = {}
+        for p in eligible:
+            c = _fit(A, X[p], KA & K[p] & before)
+            if c is not None:
+                cy[p] = c
+        if not cy:
+            continue
+        Fy, ny = fuse(arr, cy, use_reference=False)
+        yr = (di >= a_) & (di < b_)
+        tst = yr & KA & ~np.isnan(Fy)
+        if KA[before].sum() < MIN_TRAIN_DAYS or tst.sum() < MIN_YEAR_DAYS:
+            continue
+        oos[tst] = Fy[tst]
+        m = _metrics(Fy[tst], A[tst])
+        roll.append({"year": y, "coefficients": cy, "contributors": sorted({p for p in cy if (tst & K[p]).any()}, key=PLATFORMS.index),
+                     "test_days": int(tst.sum()), "ratio": m["ratio"], "mae": m["mae"], "rmse": m["rmse"], "mbe": m["mbe"],
+                     "sum_aqua": m["sum_obs"], "sum_estimate": m["sum_pred"],
+                     "constant_mae": _metrics(np.full(int(tst.sum()), float(A[KA & before].mean())), A[tst])["mae"],
+                     "within_level": m["ratio"] is not None and LEVEL[0] <= m["ratio"] <= LEVEL[1]})
+    return roll, oos
+
+
 def _validate(arr: dict, eligible: list[str], pairs: dict) -> dict:
     dates = arr["dates"]
     X, K = arr["X"], arr["K"]
@@ -297,31 +334,7 @@ def _validate(arr: dict, eligible: list[str], pairs: dict) -> dict:
                       "share_within_level": float(np.mean([LEVEL[0] <= r <= LEVEL[1] for r in rr])) if rr else None,
                       "totals": _metrics(np.array([x["fusion"] for x in mrat]), np.array([x["aqua"] for x in mrat])) if mrat else None}
     # rolling origin by calendar year (expanding window), out-of-sample prediction for every year
-    roll = []
-    oos = np.full(nd, np.nan)
-    for y in range(dates[0].year + 1, dates[-1].year + 1):
-        a_ = max(0, (date(y, 1, 1) - dates[0]).days)
-        b_ = min((date(y + 1, 1, 1) - dates[0]).days, nd)
-        before = di < a_
-        cy = {}
-        for p in eligible:
-            c = _fit(A, X[p], KA & K[p] & before)
-            if c is not None:
-                cy[p] = c
-        if not cy:
-            continue
-        Fy, ny = fuse(arr, cy, use_reference=False)
-        yr = (di >= a_) & (di < b_)
-        tst = yr & KA & ~np.isnan(Fy)
-        if KA[before].sum() < MIN_TRAIN_DAYS or tst.sum() < MIN_YEAR_DAYS:
-            continue
-        oos[tst] = Fy[tst]
-        m = _metrics(Fy[tst], A[tst])
-        roll.append({"year": y, "coefficients": cy, "contributors": sorted({p for p in cy if (tst & K[p]).any()}, key=PLATFORMS.index),
-                     "test_days": int(tst.sum()), "ratio": m["ratio"], "mae": m["mae"], "rmse": m["rmse"], "mbe": m["mbe"],
-                     "sum_aqua": m["sum_obs"], "sum_estimate": m["sum_pred"],
-                     "constant_mae": _metrics(np.full(int(tst.sum()), float(A[KA & before].mean())), A[tst])["mae"],
-                     "within_level": m["ratio"] is not None and LEVEL[0] <= m["ratio"] <= LEVEL[1]})
+    roll, oos = _rolling_origin(arr, eligible)
     out["rolling_origin"] = {"years": roll, "rule": "Year Y is predicted without Aqua, from the other platforms with ratios fitted on all known "
                              f"days before 1 January Y; a year needs ≥ {MIN_TRAIN_DAYS} earlier Aqua days and ≥ {MIN_YEAR_DAYS} test days."}
     # seasonal consistency: out-of-sample (rolling-origin) predictions by calendar month over all years
@@ -435,7 +448,7 @@ def _national_eligibility(f: Q.Filters) -> list[str] | None:
         return None
     try:
         nat = model(f.model_copy(update={"aoi": NATIONAL_AOI}))
-    except Exception:  # noqa: BLE001 - e.g. a test fixture without the Indonesia region
+    except AOIError:  # e.g. a test fixture without the Indonesia region
         return None
     return list(nat["eligible"]) if nat["reference_available"] else None
 
@@ -505,7 +518,7 @@ def effective(f: Q.Filters) -> dict:
     if st == "insufficient" and f.aoi not in ("none", NATIONAL_AOI):
         try:
             nat = model(f.model_copy(update={"aoi": NATIONAL_AOI}))
-        except Exception:  # noqa: BLE001 - region missing in a test fixture
+        except AOIError:  # region missing in a test fixture
             nat = None
         if nat is not None and nat["coefficients"]:
             use = nat
@@ -519,6 +532,26 @@ def effective(f: Q.Filters) -> dict:
 
 
 # ------------------------------------------------------------------ outputs
+def left_out(f: Q.Filters) -> dict:
+    """The rolling-origin test day by day (2.0): what Aqua saw, and what the other satellites give for it in a year their ratios
+    were never fitted on. Days that were not tested are null, never zero."""
+    return cache.get_or_compute(cache.make_key("fusion_left_out", get_revision(), model_key(f)), lambda: _left_out(f))
+
+
+def _left_out(f: Q.Filters) -> dict:
+    m, arr = model(f), daily_platform_arrays(f)
+    years, oos = _rolling_origin(arr, m["eligible"]) if m["eligible"] else ([], np.full(len(arr["dates"]), np.nan))
+    if not years:
+        return {"available": False, "reason": m["validation"].get("reason") or "No year of this area could be tested.", "start": None, "aqua": [], "estimate": []}
+    first = next(i for i, d in enumerate(arr["dates"]) if d.year == years[0]["year"])
+    tested = ~np.isnan(oos[first:])
+    aqua, estimate = arr["X"][REFERENCE][first:], oos[first:]
+    return {"available": True, "reference": REFERENCE, "start": arr["dates"][first].isoformat(),
+            "aqua": [int(a) if ok else None for a, ok in zip(aqua, tested)],
+            "estimate": [round(float(e), 2) if ok else None for e, ok in zip(estimate, tested)],
+            "rule": m["validation"]["rolling_origin"]["rule"]}
+
+
 def _fused_for(f: Q.Filters):
     arr = daily_platform_arrays(f)
     eff = effective(f)
@@ -630,7 +663,7 @@ def _frame_cells(f: Q.Filters, day: date, mode: int, grid: float, bbox, limit: i
     arr, eff, F, n = _fused_for(f)
     dates0 = arr["dates"]
     coefs = {REFERENCE: 1.0, **eff["coefficients"]}
-    weights: dict[tuple[date, str], float] = {}
+    weights: dict[tuple[int, str], float] = {}  # day number and platform
     days_known = 0
     for k in range((b - a).days + 1):
         d = a + timedelta(days=k)
@@ -640,16 +673,12 @@ def _frame_cells(f: Q.Filters, day: date, mode: int, grid: float, bbox, limit: i
         days_known += 1
         for p, c in coefs.items():
             if arr["K"][p][i]:
-                weights[(d, p)] = c / n[i]
+                weights[(C.day_number(d), p)] = c / n[i]
     ff = f.model_copy(update={"platforms": list(Q.ALL_PLATFORMS), "grid": grid})
-    ew, ep = Q._bbox_where(bbox)
-    sql, params = Q.filtered_sql(ff, a, b, extra_where=ew, extra_params=ep)
-    ci, cj, _ = Q.cell_sql(grid)
-    with cursor() as cur:
-        rows = cur.execute(f"SELECT {ci}, {cj}, acq_date, platform, count(*) FROM ({sql}) o GROUP BY ALL", params).fetchall()
     cells: dict[tuple[int, int], dict] = {}
-    for x, y, d, p, cnt in rows:
+    for x, y, d, k, cnt in zip(*(v.tolist() for v in cell_counts(ff, a, b, Q.GRID_R[grid], bbox))):
         c = cells.setdefault((x, y), {"ci": x, "cj": y, "value": 0.0, "observed": {}})
+        p = C.PLATFORMS[k]
         c["observed"][p] = c["observed"].get(p, 0) + cnt
         c["value"] += cnt * weights.get((d, p), 0.0)
     out = [c | {"value": round(c["value"], 4)} for c in cells.values() if c["value"] > 0]
@@ -674,6 +703,17 @@ def _frame_cells(f: Q.Filters, day: date, mode: int, grid: float, bbox, limit: i
                       "labelled experimental. Cells are not burned area or fire boundaries."]}
 
 
+def cell_counts(f: Q.Filters, start: date, end: date, r: int, bbox=None) -> tuple[np.ndarray, ...]:
+    """Column, row, day number, platform (index) and detections of every occupied cell, day and platform; cells of `r` · 1e-5 degrees."""
+    p = C.Picked(C.in_box(C.select(f, start, end), bbox))
+    first, days, plats = C.day_number(start), (end - start).days + 1, len(C.PLATFORMS)
+    key, n = C.tally((p.cell(r) * days + (p.day - first)) * plats + p.platform)
+    key, platform = np.divmod(key, plats)
+    cell, day = np.divmod(key, days)
+    row, col = np.divmod(cell, 36_000_000 // r)
+    return col, row, day + first, platform, n
+
+
 def regional(f: Q.Filters, grid_deg: float = 1.0, min_days: int = 20) -> dict:
     rev = get_revision()
     return cache.get_or_compute(cache.make_key("fusion_regional", rev, {**model_key(f), "g": grid_deg, "m": min_days}),
@@ -692,18 +732,15 @@ def _regional(f: Q.Filters, grid_deg: float, min_days: int) -> dict:
     split = date.fromisoformat(val["split"])
     coefs = {p: c for p, c in val["train_coefficients"].items() if c is not None}
     rf = _record_filters(f)
-    r = int(round(grid_deg * 100000))
-    sql, params = Q.filtered_sql(rf, split, rf.end)
-    with cursor() as cur:
-        rows = cur.execute(f"""SELECT (o.lon_e5::BIGINT + 18000000) // {r}, (o.lat_e5::BIGINT + 9000000) // {r}, acq_date, platform, count(*)
-                               FROM ({sql}) o GROUP BY ALL""", params).fetchall()
+    rows = zip(*(v.tolist() for v in cell_counts(rf, split, rf.end, int(round(grid_deg * 100000)))))
+    day0 = C.day_number(dates0[0])
     out: dict[tuple[int, int], dict] = {}
     KA = arr["K"][REFERENCE]
     nl = np.zeros(len(dates0), int)
     for p in coefs:
         nl += arr["K"][p].astype(int)
-    for x, y, d, p, cnt in rows:
-        i = (d - dates0[0]).days
+    for x, y, d, k, cnt in rows:
+        i, p = d - day0, C.PLATFORMS[k]
         if i < 0 or i >= len(dates0) or not KA[i] or nl[i] == 0:
             continue
         c = out.setdefault((x, y), {"ci": int(x), "cj": int(y), "aqua": 0.0, "fusion": 0.0, "_days": set()})

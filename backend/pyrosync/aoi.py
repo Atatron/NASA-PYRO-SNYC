@@ -24,11 +24,19 @@ from .db import cursor, get_revision
 
 RESOURCES = Path(__file__).parent / "resources"
 MAX_VERTICES = 200_000
+MAX_CROSSINGS = 50_000  # between the outlines of one file; joining them takes about 40 microseconds and 5 kB for each
+MAX_TOUCHING = 4_000_000  # pairs of edges that lie next to each other; neighbouring districts share corners all along their border
+OWN_AREA = "Own area"  # name of a visitor's area on a public copy, where the name one visitor gives would show up for others
+OWN_AREAS_BYTES = 20_000_000  # all of them together there
+MERCATOR_RADIUS = 6378137.0
 _member_lock = threading.Lock()
 
 
 class AOIError(ValueError):
     pass
+
+
+TOO_MANY = "The outline has more than {} corners; simplify it first."
 
 
 @lru_cache(maxsize=1)
@@ -67,6 +75,41 @@ _WGS84_NAMES = {"urn:ogc:def:crs:OGC:1.3:CRS84", "urn:ogc:def:crs:OGC::CRS84", "
 _MERC_NAMES = {"EPSG:3857", "urn:ogc:def:crs:EPSG::3857", "EPSG:900913"}
 
 
+def _from_mercator(at: np.ndarray) -> np.ndarray:
+    return np.degrees(np.column_stack([at[:, 0] / MERCATOR_RADIUS, np.arctan(np.sinh(at[:, 1] / MERCATOR_RADIUS))]))
+
+
+def edges(g: shapely.Geometry) -> tuple[np.ndarray, np.ndarray]:
+    """Both ends of every edge of an outline."""
+    at, ring = shapely.get_coordinates(shapely.get_rings(shapely.get_parts(g)), return_index=True)
+    same = ring[:-1] == ring[1:]
+    return at[:-1][same], at[1:][same]
+
+
+def _join(parts: list[shapely.Geometry]) -> shapely.Geometry:
+    """One area from several outlines. Every place where two of them cross costs time and memory, so a file with too many of these
+    is refused first. Counted are the edges of different outlines whose surrounding boxes touch, each pair from both sides. Edges
+    with a common corner cannot cross anywhere else, so they only count as neighbours."""
+    ends = [edges(p) for p in parts]
+    owner = np.repeat(np.arange(len(parts)), [len(a) for a, _ in ends])
+    a, b = (np.vstack([e[k] for e in ends]) for k in (0, 1))
+    boxes = shapely.box(*np.minimum(a, b).T, *np.maximum(a, b).T)
+    tree, touching, crossing = shapely.STRtree(boxes), 0, 0
+    for i in range(0, len(boxes), 32):  # in small steps, so that the count itself cannot fill the memory
+        mine, other = tree.query(boxes[i:i + 32])
+        mine += i
+        apart = owner[mine] != owner[other]
+        mine, other = mine[apart], other[apart]
+        corner = np.zeros(len(mine), bool)
+        for x, y in ((a, a), (a, b), (b, a), (b, b)):
+            corner |= (x[mine] == y[other]).all(axis=1)
+        touching += len(mine)
+        crossing += int(np.count_nonzero(~corner))
+        if touching > MAX_TOUCHING or crossing > 2 * MAX_CROSSINGS:
+            raise AOIError("The outlines in this file touch or cross each other at too many places. Simplify them, or open one outline at a time.")
+    return shapely.union_all(parts)
+
+
 def parse_geojson(obj: dict) -> tuple[shapely.Geometry, list[str]]:
     """Validate a GeoJSON Polygon/MultiPolygon (or Feature/FeatureCollection of them)."""
     notes: list[str] = []
@@ -98,12 +141,12 @@ def parse_geojson(obj: dict) -> tuple[shapely.Geometry, list[str]]:
             shp.append(shape(gj))
         except Exception as e:  # noqa: BLE001
             raise AOIError(f"Malformed {gt} coordinates: {e}") from None
-    g = shapely.union_all(shp) if len(shp) > 1 else shp[0]
+    if sum(int(shapely.get_num_coordinates(s)) for s in shp) > MAX_VERTICES:
+        raise AOIError(TOO_MANY.format(MAX_VERTICES))
+    g = _join(shp) if len(shp) > 1 else shp[0]
     if crs and crs not in _WGS84_NAMES:
         if crs in _MERC_NAMES:
-            from pyproj import Transformer
-            tr = Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True)
-            g = shapely.transform(g, lambda c: np.column_stack(tr.transform(c[:, 0], c[:, 1])))
+            g = shapely.transform(g, _from_mercator)
             notes.append("Geometry was explicitly transformed from EPSG:3857 (Web Mercator) to WGS84 longitude/latitude.")
         else:
             raise AOIError(f"Unsupported coordinate reference system '{crs}'. Reproject to WGS84 (EPSG:4326) longitude/latitude first.")
@@ -114,7 +157,7 @@ def _check(g: shapely.Geometry) -> shapely.Geometry:
     if g.is_empty:
         raise AOIError("Geometry is empty.")
     if shapely.get_num_coordinates(g) > MAX_VERTICES:
-        raise AOIError(f"Geometry has more than {MAX_VERTICES} vertices; simplify it first.")
+        raise AOIError(TOO_MANY.format(MAX_VERTICES))
     minx, miny, maxx, maxy = g.bounds
     if minx < -180 or maxx > 180 or miny < -90 or maxy > 90:
         raise AOIError("Coordinates fall outside longitude [-180, 180] / latitude [-90, 90]. "
@@ -137,10 +180,22 @@ def aoi_id_for(g: shapely.Geometry) -> str:
 def register_custom(obj: dict, name: str | None = None) -> dict:
     g, notes = parse_geojson(obj)
     aid = aoi_id_for(g)
-    path = get_settings().aoi_dir / f"{aid.split(':')[1]}.geojson"
-    feat = {"type": "Feature", "properties": {"id": aid, "name": name or "Custom AOI"}, "geometry": mapping(g)}
+    s = get_settings()
+    path = s.aoi_dir / f"{aid.split(':')[1]}.geojson"
+    feat = {"type": "Feature", "properties": {"id": aid, "name": OWN_AREA if s.readonly else name or "Custom AOI"}, "geometry": mapping(g)}
     path.write_text(json.dumps(feat), encoding="utf-8")
+    if s.readonly:
+        _make_room(path)
     return describe(aid) | {"notes": notes}
+
+
+def _make_room(newest: Path) -> None:
+    """The folder of a public copy lies in memory. The oldest areas go first; a page that still shows one sends it again."""
+    total = 0
+    for p in sorted(newest.parent.glob("*.geojson"), key=lambda p: (p == newest, p.stat().st_mtime), reverse=True):
+        total += p.stat().st_size
+        if total > OWN_AREAS_BYTES and p != newest:
+            p.unlink(missing_ok=True)
 
 
 # ------------------------------------------------------------------ Click-to-Analyze circles (1.5)

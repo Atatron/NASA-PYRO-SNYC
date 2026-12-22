@@ -82,3 +82,59 @@ def test_mirror_base_takes_precedence_and_drops_prefix(store, monkeypatch):
     assert remote_seed.configured()
     info = remote_seed.fetch(tmp / "out2.duckdb")
     assert info["source"] == "mirror" and info["bytes"] == man["db_bytes"]
+
+
+# ---------------------------------------------------------------- a server without its archive
+@pytest.fixture()
+def fresh(store, env, monkeypatch):
+    """A public copy at its first request, with the bundled small database that answered in the past when a download had failed."""
+    from pyrosync import db
+    from pyrosync.config import get_settings
+    small = env / "small.duckdb"
+    c = duckdb.connect(str(small)); c.execute("CREATE TABLE fixture AS SELECT 1 AS i"); c.close()
+    get_settings().seed_db = str(small)
+    get_settings().readonly = True
+    monkeypatch.setattr(db, "_failed_at", None)
+    return store
+
+
+def test_a_failed_download_is_said_and_not_covered_up(fresh, monkeypatch):
+    """A smaller database would give other numbers for the same question, and these would be kept for a day on the way to the visitor."""
+    from fastapi.testclient import TestClient
+    from pyrosync import db
+    from pyrosync.api import app
+    monkeypatch.setenv("PYROSYNC_BLOB_BASE", "http://127.0.0.1:9/")
+    client = TestClient(app, raise_server_exceptions=False)
+    r = client.get("/api/inventory")
+    assert r.status_code == 503 and "archive" in r.json()["detail"] and r.headers["retry-after"] and r.headers["cache-control"] == "no-store"
+    # shortly afterwards nobody waits for a new attempt; later the next request tries again
+    monkeypatch.setattr(remote_seed, "fetch", lambda _: pytest.fail("tried again at once"))
+    assert client.get("/api/inventory").status_code == 503
+    monkeypatch.undo()
+    monkeypatch.setattr(db, "_failed_at", db.time.monotonic() - db.TRY_AGAIN - 1)
+    monkeypatch.setenv("PYROSYNC_REMOTE_MANIFEST", str(fresh[0] / "manifest.json"))
+    monkeypatch.setenv("PYROSYNC_BLOB_BASE", "http://127.0.0.1:9/")
+    asked = []
+    monkeypatch.setattr(remote_seed, "fetch", lambda path: asked.append(path) or (_ for _ in ()).throw(OSError("no")))
+    assert client.get("/api/inventory").status_code == 503 and len(asked) == 1
+
+
+def test_without_an_archive_to_download_the_bundled_database_is_used(fresh, monkeypatch):
+    from pyrosync import db
+    monkeypatch.delenv("PYROSYNC_REMOTE_MANIFEST")
+    with db.cursor() as cur:
+        assert cur.execute("SELECT count(*) FROM fixture").fetchone()[0] == 1
+
+
+def test_a_part_that_breaks_off_is_asked_for_once_more(store, monkeypatch):
+    tmp, _ = store
+    real, calls = remote_seed._get, []
+
+    def shaky(url, *rest):
+        calls.append(url)
+        if len(calls) == 2:
+            raise ConnectionResetError("broken off")
+        return real(url, *rest)
+    monkeypatch.setattr(remote_seed, "_get", shaky)
+    remote_seed.fetch(tmp / "out3.duckdb")
+    assert len(calls) == 4

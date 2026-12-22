@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from conftest import MODIS_HDR, do_import, modis_row, write_csv
-from pyrosync import climate, ingest
+from pyrosync import cache, climate, firms, ingest
 from pyrosync import insights as I
 from pyrosync import live
 from pyrosync import query as Q
@@ -207,7 +207,6 @@ def test_now_vs_history_uses_nrt_without_storing(env, monkeypatch):
         keep = [lines[0]] + [l for l in lines[1:] if start <= date.fromisoformat(l.split(",")[5]) < start + timedelta(days=n)]
         return httpx.Response(200, text="\n".join(keep) + "\n")
 
-    live._cache.clear()
     from pyrosync.db import cursor, get_revision
     with cursor() as cur:
         n_before = cur.execute("SELECT count(*) FROM observations").fetchone()[0]
@@ -223,6 +222,74 @@ def test_now_vs_history_uses_nrt_without_storing(env, monkeypatch):
     with cursor() as cur:
         assert cur.execute("SELECT count(*) FROM observations").fetchone()[0] == n_before
     assert get_revision() == rev
+
+
+NRT_HDR = "latitude,longitude,brightness,scan,track,acq_date,acq_time,satellite,instrument,confidence,version,bright_t31,frp,daynight"
+
+
+def _nrt_client(rows, asked=None):
+    """A FIRMS stand-in that answers with the rows inside the requested box and dates. `rows`: (day, lat, lon, satellite)."""
+    def handler(req: httpx.Request):
+        parts = req.url.path.split("/")
+        first, n = date.fromisoformat(parts[-1]), int(parts[-2])
+        w, s, e, nn = (float(x) for x in parts[-3].split(","))
+        if asked is not None:
+            asked.append((w, s, e, nn))
+        keep = [f"{lat},{lon},320.1,1.0,1.0,{d.isoformat()},0300,{sat},MODIS,50,6.1NRT,295.0,10.0,D" for d, lat, lon, sat in rows
+                if first <= d < first + timedelta(days=n) and w <= lon <= e and s <= lat <= nn]
+        return httpx.Response(200, text="\n".join([NRT_HDR, *keep]) + "\n")
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _now(rows, today, monkeypatch, asked=None, **kw):
+    monkeypatch.setattr(get_settings(), "firms_map_key", "SYNTHETICKEY")
+    cache.invalidate()
+    f = F(end=today, start=date(2022, 1, 1)).model_copy(update=kw)
+    return live.now_vs_history(f, "MODIS", days=10, client=_nrt_client(rows, asked), today=today)
+
+
+def test_now_reads_a_silent_satellite_as_a_gap(env, monkeypatch):
+    """An outage is not a quiet day: without any row for miles around nothing is counted, scored or compared."""
+    _load(env)
+    out = _now([], date(2022, 9, 10), monkeypatch)
+    assert all(d["nrt_detections"] is None and d["state"] == "no record" and d["band"] is None for d in out["days"])
+    assert out["total"] is None and out["window_score"] is None and out["days_with_record"] == 0
+
+
+def test_now_keeps_a_real_zero(env, monkeypatch):
+    """The satellite saw fire elsewhere on that day, so nothing in the area means nothing was detected there."""
+    _load(env)
+    today, asked = date(2022, 9, 10), []
+    near = [(today - timedelta(days=k), LAT, A_LON, "T") for k in (0, 1, 2, 4, 5, 6, 7, 8, 9) for _ in range(5)]
+    out = _now(near + [(today - timedelta(days=3), -10.0, 124.0, "T")], today, monkeypatch, asked)
+    by = {d["date"]: d for d in out["days"]}
+    assert by["2022-09-07"]["nrt_detections"] == 0 and by["2022-09-07"]["state"] == "scored"
+    assert out["days_with_record"] == 10 and len({b for b in asked}) == 2
+    asked.clear()
+    _now([(today - timedelta(days=k), LAT, A_LON, "T") for k in range(10)], today, monkeypatch, asked)
+    assert len(set(asked)) == 1     # the wider box is only asked for when a day has no row
+
+
+def test_now_does_not_score_today_and_compares_like_with_like(env, monkeypatch):
+    _load(env)
+    today = date(2022, 9, 10)
+    rows = [(today - timedelta(days=k), LAT, A_LON, "T") for k in range(10) if k != 4 for _ in range(5)]
+    out = _now(rows, today, monkeypatch)
+    by = {d["date"]: d for d in out["days"]}
+    assert by["2022-09-10"]["state"] == "incomplete" and by["2022-09-10"]["band"] is None and by["2022-09-10"]["nrt_detections"] == 5
+    assert by["2022-09-06"]["nrt_detections"] is None
+    w = out["window_score"]
+    # eight whole days with a record, against the same eight dates: 20 a day in 2015 and 2019, 2 a day in the other five years
+    assert w["value"] == 40 and w["days"] == 8 and w["reference_median"] == 16 and w["higher_than_years"] == 5
+    assert "8 days" in w["sentence"]
+
+
+def test_now_counts_only_the_chosen_satellite(env, monkeypatch):
+    """Rows of Aqua say nothing about whether Terra was working."""
+    _load(env)
+    today = date(2022, 9, 10)
+    out = _now([(today - timedelta(days=k), LAT, A_LON, "A") for k in range(10)], today, monkeypatch, platforms=["Terra"])
+    assert out["days_with_record"] == 0 and out["total"] is None
 
 
 def test_anomaly_guard_rail_against_count_noise():
@@ -274,3 +341,32 @@ def test_demo_refuses_areas_outside_its_subset(env, monkeypatch):
         I.regime(F().model_copy(update={"aoi": "region:sumatra"}), "MODIS")
     c = I.compare_aois(F(), ["region:kalimantan", "region:sumatra"], "MODIS")
     assert c["rows"][0]["regime_available"] and not c["rows"][1]["regime_available"]
+
+
+# ---------------------------------------------------------------- what the live view costs
+def _busy(env, monkeypatch, handler):
+    _load(env)
+    monkeypatch.setattr(get_settings(), "firms_map_key", "SYNTHETICKEY")
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_now_asks_for_whole_blocks_so_that_neighbours_share_an_answer(env, monkeypatch):
+    _load(env)
+    today, asked = date(2022, 9, 10), []
+    rows = [(today - timedelta(days=k), LAT, A_LON, "T") for k in range(10)]
+    _now(rows, today, monkeypatch, asked, aoi=f"circle:{LAT},{A_LON},20")
+    assert asked and all(v % live.BLOCK_DEG == 0 for box in asked for v in box)
+    asked.clear()
+    client = _nrt_client(rows, asked)
+    again = F(end=today, start=date(2022, 1, 1)).model_copy(update={"aoi": f"circle:{LAT + 0.05},{A_LON},20"})
+    assert live.now_vs_history(again, "MODIS", days=10, client=client, today=today)["total"] == 10 and asked == []
+
+
+def test_now_does_not_make_a_visitor_wait_for_a_busy_service(env, monkeypatch):
+    """The import job waits half a minute and tries again; a page does not."""
+    asked = []
+    client = _busy(env, monkeypatch, lambda req: asked.append(1) or httpx.Response(429, text="exceeding allowed transaction limit"))
+    monkeypatch.setattr(firms.time, "sleep", lambda s: pytest.fail("slept"))
+    with pytest.raises(firms.FirmsError, match="limit"):
+        live.now_vs_history(F(end=date(2022, 9, 10), start=date(2022, 1, 1)), "MODIS", client=client, today=date(2022, 9, 10))
+    assert len(asked) == 1

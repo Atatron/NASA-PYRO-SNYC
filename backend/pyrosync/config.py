@@ -53,6 +53,7 @@ class Settings:
     # copied from a bundled seed file (PYROSYNC_SEED_DB) into the writable data dir on first use.
     readonly: bool = field(default_factory=lambda: os.environ.get("PYROSYNC_READONLY", "0") == "1")
     seed_db: str = field(default_factory=lambda: os.environ.get("PYROSYNC_SEED_DB", ""))
+    export_max_rows: int = field(default_factory=lambda: int(os.environ.get("PYROSYNC_EXPORT_MAX_ROWS", "0")))  # single records in one file; 0 = all
 
     @property
     def db_path(self) -> Path:

@@ -10,9 +10,10 @@ from datetime import date, timedelta
 import numpy as np
 
 from . import cache
+from . import columns as C
 from . import normalize as N
-from .db import cursor, get_revision
-from .query import Filters, cell_sql, daily, envelope, filtered_sql, inventory
+from .db import get_revision
+from .query import GRID_R, Filters, daily, envelope, inventory
 
 KNOWN = {"detections", "zero_reported"}
 
@@ -94,13 +95,10 @@ def _iso_weeks(f: Filters, series: str, metric: str) -> dict:
             w["value"] = round(acc[k][0] / acc[k][1], 3) if acc[k][1] else 0.0
     distinct = {}
     if metric == "cells":
-        sql, params = filtered_sql(f)
-        _, _, cell = cell_sql(f.grid)
-        cond = "" if series == "UNION" else "WHERE series = ?"
-        p2 = params + ([] if series == "UNION" else [series])
-        with cursor() as cur:
-            for iy, iw, c in cur.execute(f"SELECT isoyear(acq_date), week(acq_date), count(DISTINCT {cell}) FROM ({sql}) o {cond} GROUP BY ALL", p2).fetchall():
-                distinct[(iy, iw)] = c
+        p = C.Picked(C.select(f))
+        monday = (p.day + 3) // 7 - (C.day_number(f.start) + 3) // 7  # weeks since the one of the first day; 1970-01-01 was a Thursday
+        cells, union = C.distinct_cells(monday, p, GRID_R[f.grid], len(weeks))
+        distinct = dict(zip(weeks, (union if series == "UNION" else cells[:, N.SERIES.index(series)]).tolist()))
     out = []
     for k, w in weeks.items():
         w["partial"] = w["days_in_range"] < 7
@@ -260,7 +258,7 @@ def _baseline(f: Filters, series: str, metric: str, cfg: dict | None) -> dict:
     full = f.model_copy(update={"start": lo, "end": f.end})
     d = _daily_for(full, series)
     dates, vals, sts = series_values(d, series, metric)
-    values = dict(zip(dates, vals))
+    values, status = dict(zip(dates, vals)), dict(zip(dates, sts))
     eval_dates = [dt for dt in dates if f.start <= dt <= f.end]
     b = compute_baseline(values, eval_dates, cfg)
     flags = []
@@ -268,7 +266,7 @@ def _baseline(f: Filters, series: str, metric: str, cfg: dict | None) -> dict:
         dt = date.fromisoformat(rec["date"])
         v = values.get(dt)
         rec["value"] = v
-        rec["status"] = sts[dates.index(dt)]
+        rec["status"] = status[dt]
         rec["flag"] = None
         if not rec["eligible"] or v is None:
             continue

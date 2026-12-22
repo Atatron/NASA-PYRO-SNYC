@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // ---- typed contracts (subset of fields used by the UI) ----
 export interface Envelope {
@@ -21,16 +21,6 @@ export interface Daily extends Envelope {
   series_labels: Record<string, string>
   status_doc: Record<string, string>
   grid_doc: Record<string, string>
-}
-export interface FrameCell { ci: number; cj: number; sensors_detecting: number; by_series: Record<string, number>; frp_max: number | null; frp_sum: number | null; days: number; first: string; last: string }
-export interface Frame extends Envelope {
-  frame: { date: string; mode_days: number; start: string; end: string; label: string; utc_interval: [string, string] }
-  grid_size: number
-  cells: FrameCell[]
-  cells_total: number
-  truncated: boolean
-  summary: Record<string, { detections: number; cells: number; frp_sum: number | null; frp_max: number | null; day: number; night: number }>
-  union: { cells: number; definition: string }
 }
 export interface ObsRecord {
   rid: number; acq_date: string; acq_hhmm: string; acq_time_utc: string; lat: number; lon: number; instrument: string; platform: string; series: string
@@ -55,13 +45,9 @@ export interface MonthRow { year: number; month: number; label: string; days_in_
 export interface History extends Envelope { months: MonthRow[]; years: (Omit<MonthRow, 'month' | 'label' | 'days_in_month'> & { days_in_year: number })[]; series_labels: Record<string, string>; notes: string[] }
 export interface Week { iso_year: number; iso_week: number; start: string; days_in_range: number; days_known: number; value: number; partial: boolean; coverage_complete: boolean; sum_daily_cells?: number; distinct_cells?: number; n_weeks_in_iso_year: number }
 export interface Weeks extends Envelope { weeks: Week[]; iso_note: string; series_label: string }
-export interface Rankings extends Envelope { top_days: { date: string; value: number; rank: number }[]; top_weeks: (Week & { rank: number })[]; note: string; series_label: string }
 export interface Compare extends Envelope { year: number; reference_year: number; months: { month: number; matched_days: number; value: number; ref_value: number; difference: number; ratio: number | null }[]; totals: { value: number; ref_value: number; matched_days: number; ratio: number | null }; notes: string[] }
-export interface Baseline extends Envelope { eligibility: { eligible: boolean; reason: string | null; config: Record<string, number>; rule_note: string; years: unknown[] }; days: { date: string; eligible: boolean; n: number; eligible_years: number[]; median?: number; p_low?: number; p_high?: number; value: number | null; flag: string | null }[]; flags: unknown[]; notes: string[] }
 export interface Period { start: string; end: string; duration_days: number; values: number[]; thresholds: number[]; peak: number; peak_date: string; total: number; coverage_notes: string[]; series: string; series_label: string; metric: string; unit: string; threshold_label: string; reason: string; label: string }
-export interface Elevated extends Envelope { rule: { min_consecutive_days: number; min_activity: number; threshold: Record<string, unknown> & { label?: string; description?: string; value?: number }; missing_days: string; status: string }; unavailable: string | null; periods: Period[]; unknown_coverage_days: number; disclaimer: string; series_label: string }
-export interface ImageryLayer { id: string; label: string; platform: string; format: string; tile_matrix_set: string; max_native_zoom: number; ranges: [string, string][]; url_template: string }
-export interface Imagery { layers: ImageryLayer[]; domain_source: string; domain_checked: string; acknowledgement: string; notes: string[]; warning?: string }
+export interface Elevated extends Envelope { rule: { min_consecutive_days: number; min_activity: number; threshold: { mode: 'fixed' | 'range_percentile' | 'baseline'; value?: number; percentile?: number; config?: { upper_percentile: number } }; missing_days: string; status: string }; unavailable: string | null; periods: Period[]; unknown_coverage_days: number; disclaimer: string; series_label: string }
 
 // ---- fetch with cache + cancellation ----
 const cache = new Map<string, unknown>()
@@ -71,6 +57,19 @@ export class ApiError extends Error {
   status: number
   constructor(status: number, msg: string) { super(msg); this.status = status }
 }
+
+/** Why a request failed, for the end of a sentence, when the server gives no reason of its own. */
+export function reasonOf(status: number): string {
+  if (status === 0) return 'the server cannot be reached. Check the connection.'
+  if (status === 408 || status === 504) return 'the server ran out of time. A smaller area or fewer days need less of it.'
+  if (status === 429) return 'too many questions at once. Try again in a minute.'
+  if (status >= 500) return 'the server stopped before it was done. Try again in a minute.'
+  return `the server refused the question (code ${status}).`
+}
+
+let awake = false
+/** False until the server has answered once in this visit: it sleeps between visits, and the first answer takes a while. */
+export const serverAwake = () => awake
 
 // ---- loading progress: how many data requests of the current burst have finished ----
 type Progress = { total: number; done: number }
@@ -117,6 +116,23 @@ function toStore(url: string, body: string) {
   caches.open(key).then((c) => c.put(url, new Response(body, { headers: { 'content-type': 'application/json' } }))).catch(() => {})
 }
 
+const pause = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000))
+/** Comes back a few times when the server asks for a moment, because others are waiting. */
+async function patiently(ask: () => Promise<Response>): Promise<Response> {
+  let r = await ask()
+  for (let n = 0; n < 3 && r.status === 503; n++) {
+    const wait = Number(r.headers.get('retry-after'))
+    if (!(wait > 0 && wait <= 10)) break
+    await pause(wait)
+    r = await ask()
+  }
+  return r
+}
+
+let sendAreaAgain: ((url: string) => Promise<boolean>) | null = null
+/** `f` hands a drawn area to a server that does not know it (another instance, or one that slept); true: ask again. */
+export function onUnknownArea(f: (url: string) => Promise<boolean>): void { sendAreaAgain = f }
+
 export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = false): Promise<T> {
   if (cache.has(url)) return cache.get(url) as T
   let p = inflight.get(url) as Promise<T> | undefined
@@ -125,12 +141,11 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
     p = (async () => {
       const stored = await fromStore<T>(url)
       if (stored !== undefined) return stored
-      const r = await fetch(url)
-      if (!r.ok) {
-        let msg = `${r.status} ${r.statusText}`
-        try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* not JSON */ }
-        throw new ApiError(r.status, msg)
-      }
+      const ask = () => patiently(() => fetch(url).catch(() => { throw new ApiError(0, reasonOf(0)) }))
+      let r = await ask()
+      if (r.status < 500) awake = true
+      if (r.status === 422 && url.includes('aoi=custom') && (await sendAreaAgain?.(url).catch(() => false))) r = await ask()
+      if (!r.ok) throw new ApiError(r.status, await detailOf(r))
       const text = await r.text()
       toStore(url, text)
       return JSON.parse(text) as T
@@ -146,18 +161,23 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
   })
 }
 
-export function prefetch(url: string) {
-  getJSON(url, undefined, true).catch(() => {}) // background: not shown on the loading bar
+async function detailOf(r: Response): Promise<string> {
+  try {
+    const { detail } = (await r.json()) as { detail?: unknown }
+    return typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : reasonOf(r.status)
+  } catch { return reasonOf(r.status) } // a host that stops the server answers with a page of its own
 }
 
 export function clearCache() { cache.clear() } // memory only; stored answers are keyed by revision
+/** Keeps an answer that came with another question, so that nobody asks for it again. */
+export const remember = (url: string, answer: unknown) => { cache.set(url, answer) }
 
-export interface Q<T> { data: T | null; loading: boolean; error: string | null; url: string | null }
+export interface Q<T> { data: T | null; loading: boolean; error: string | null; url: string | null; retry?: () => void }
 
 /** Returns data only for the CURRENT url: results of outdated requests are discarded. */
 export function useApi<T>(url: string | null): Q<T> {
   const [state, setState] = useState<Q<T>>({ data: null, loading: !!url, error: null, url: null })
-  const cur = useRef<string | null>(null)
+  const cur = useRef<string | null>(null), [attempt, setAttempt] = useState(0)
   useEffect(() => {
     cur.current = url
     if (!url) { setState({ data: null, loading: false, error: null, url: null }); return }
@@ -172,13 +192,14 @@ export function useApi<T>(url: string | null): Q<T> {
       },
     )
     return () => ac.abort()
-  }, [url])
-  return state
+  }, [url, attempt])
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return useMemo(() => ({ ...state, retry }), [state, retry])
 }
 
 export async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new ApiError(r.status, typeof j.detail === 'string' ? j.detail : `Request failed (${r.status})`)
+  if (!r.ok) throw new ApiError(r.status, typeof j.detail === 'string' ? j.detail : reasonOf(r.status))
   return j as T
 }

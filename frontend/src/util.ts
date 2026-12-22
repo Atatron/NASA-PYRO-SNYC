@@ -39,19 +39,19 @@ export function fmtDate(d: ISODate): string {
   return `${dd} ${MON3[m - 1]} ${y}`
 }
 export function fmtNum(v: number | null | undefined, digits = 0): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—'
+  if (v === null || v === undefined || Number.isNaN(v)) return 'n/a'
   return v.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
 }
+/** First letter large, the rest as it is. */
+export const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+/** A reason as a whole sentence; the server gives some without a full stop. */
+export const closed = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`)
+/** Whole numbers, except for fractions below 10: those keep two digits, so that a value above zero never reads as 0. */
+export const fmtFine = (v: number | null | undefined): string =>
+  v && v > 0 && v < 10 && !Number.isInteger(v) ? v.toLocaleString('en-US', { maximumSignificantDigits: 2 }) : fmtNum(v)
 
-// Sensor colors: consistent everywhere, distinguishable, not red (red is reserved for documented exceedances).
-export const SERIES_COLOR: Record<string, string> = {
-  MODIS: '#0f766e',
-  VIIRS_N20: '#d97706',
-  VIIRS_N21: '#7c3aed',
-  VIIRS_SNPP: '#2563eb',
-  UNION: '#3f3f46',
-  FUSED: '#a21caf',
-}
+// Colours live in theme.ts because they follow the light and dark theme.
+export { SERIES_COLOR, ramp, rampBins, rampColor } from './theme'
 export const SERIES_SHORT: Record<string, string> = {
   MODIS: 'MODIS',
   VIIRS_N20: 'VIIRS NOAA-20',
@@ -60,8 +60,6 @@ export const SERIES_SHORT: Record<string, string> = {
   UNION: 'Any selected sensor',
   FUSED: 'Harmonized (all sensors)',
 }
-export const PLATFORM_SERIES: Record<string, string> = { Terra: 'MODIS', Aqua: 'MODIS', N20: 'VIIRS_N20', N21: 'VIIRS_N21', SNPP: 'VIIRS_SNPP' }
-export const PLATFORM_LABEL: Record<string, string> = { Terra: 'Terra (MODIS)', Aqua: 'Aqua (MODIS)', N20: 'NOAA-20 (VIIRS)', N21: 'NOAA-21 (VIIRS)', SNPP: 'Suomi NPP (VIIRS)' }
 
 export const METRIC_INFO: Record<string, { label: string; unit: string; short: string }> = {
   cells: { label: 'Occupied grid cells', unit: 'cells/day', short: 'cells' },
@@ -71,19 +69,6 @@ export const METRIC_INFO: Record<string, { label: string; unit: string; short: s
   frp_mean: { label: 'Mean FRP', unit: 'MW', short: 'MW mean' },
 }
 
-// Sequential activity ramp (pale amber -> deep burnt orange). Zero and unknown have their own encodings.
-export const RAMP = ['#fef3c7', '#fde68a', '#fcd34d', '#fbbf24', '#f59e0b', '#ea580c', '#c2410c', '#7c2d12']
-export function rampColor(v: number, max: number): string {
-  if (max <= 0) return RAMP[0]
-  const t = Math.min(1, Math.max(0, v / max))
-  const i = Math.min(RAMP.length - 1, Math.floor(Math.sqrt(t) * RAMP.length))
-  return RAMP[i]
-}
-export function rampBins(max: number): number[] {
-  // lower edges per bin (sqrt scale) for legends
-  return RAMP.map((_, i) => Math.round(((i / RAMP.length) ** 2) * max * 100) / 100)
-}
-
 export const STATUS_LABEL: Record<string, string> = {
   detections: 'Detections recorded',
   zero_reported: 'Zero detections reported in an imported interval',
@@ -91,6 +76,12 @@ export const STATUS_LABEL: Record<string, string> = {
   sensor_unavailable: 'Sensor/product unavailable',
   outside_range: 'Outside imported range',
 }
+
+/** Text of the analysis server in the punctuation of these pages. */
+export const plain = (text: string): string => text.replace(/(\d)\s*[–—]\s*(?=\d)/g, '$1 to ').replace(/\s*[–—]\s*/g, ', ').replace(/\s*→\s*/g, ' to ')
+
+/** Keeps "NOAA-20" on one line: browsers may break after a hyphen, a word joiner forbids it. */
+export const keep = (text: string): string => text.replace(/-(?=\d)/g, '-\u2060')
 
 export function cls(...xs: (string | false | null | undefined)[]): string {
   return xs.filter(Boolean).join(' ')

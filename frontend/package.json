@@ -1,7 +1,7 @@
 {
   "name": "pyrosync-frontend",
   "private": true,
-  "version": "1.7.1",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,11 +11,15 @@
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/b612": "^5.3.1",
+    "@fontsource/b612-mono": "^5.3.1",
     "@geoman-io/leaflet-geoman-free": "^2.20.6",
     "echarts": "^6.1.0",
     "leaflet": "^1.9.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "^0.188.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
@@ -24,10 +28,12 @@
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.3.0",
     "playwright": "^1.63.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
   }
 }

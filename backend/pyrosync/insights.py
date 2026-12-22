@@ -19,10 +19,11 @@ from datetime import date, timedelta
 import numpy as np
 
 from . import cache
+from . import columns as C
 from . import normalize as N
 from .analysis import METRIC_LABEL, find_periods, series_values
 from .db import cursor, get_revision
-from .query import GRID_R, Filters, cell_sql, daily, envelope, filtered_sql, inventory
+from .query import GRID_R, Filters, daily, envelope, inventory
 
 INSIGHTS_VERSION = "pyrosync-insights-1.0"
 YEAR_MIN_KNOWN = 0.8
@@ -263,7 +264,16 @@ def _tracker_band(p: float) -> str:
 
 
 # ------------------------------------------------------------------ A2: recurrence map
+SMALLEST_SQUARE = 0.1  # degrees; over the whole record there are millions of smaller ones
+
+
+def _check_squares(f: Filters) -> None:
+    if f.grid < SMALLEST_SQUARE:
+        raise ValueError(f"Results per square need squares of {SMALLEST_SQUARE}° or larger.")
+
+
 def recurrence(f: Filters, series: str, chronic_share: float = 0.4, limit: int = 60000) -> dict:
+    _check_squares(f)
     key = cache.make_key("ins_recur", get_revision(), {**f.key(), "series": series, "chronic": chronic_share, "limit": limit})
     return cache.get_or_compute(key, lambda: _recurrence(f, series, chronic_share, limit))
 
@@ -277,16 +287,16 @@ def _recurrence(f: Filters, series: str, chronic_share: float, limit: int) -> di
     if not elig:
         return envelope(h, {"metric": "fire_years"}, available=False, reason="No calendar year with ≥ 80 % known coverage in the history.",
                         series=series, series_label=N.SERIES_LABEL[series], cells=[], method_version=INSIGHTS_VERSION, disclaimer=DISCLAIMER)
-    sql, params = filtered_sql(h)
-    ci, cj, _ = cell_sql(h.grid)
-    with cursor() as cur:
-        rows = cur.execute(f"""SELECT {ci} AS ci, {cj} AS cj, year(acq_date) AS y, count(*) AS n
-            FROM ({sql}) o GROUP BY ALL""", params).fetchall()
+    p = C.Picked(C.select(h))
+    year_of = np.array([(h.start + timedelta(days=k)).year for k in range((h.end - h.start).days + 1)], np.int64)
+    ncols = 36_000_000 // GRID_R[h.grid]
+    found, times = C.tally(p.cell(GRID_R[h.grid]) * 10_000 + year_of[p.day - C.day_number(h.start)])
     eset = set(elig)
     cells: dict[tuple[int, int], dict] = {}
-    for a, b, y, n in rows:
-        c = cells.setdefault((a, b), {"years": set(), "detections": 0})
+    for key, n in zip(found.tolist(), times.tolist()):
+        place, y = divmod(key, 10_000)
         if y in eset:
+            c = cells.setdefault((place % ncols, place // ncols), {"years": set(), "detections": 0})
             c["years"].add(y)
             c["detections"] += n
     r = GRID_R[h.grid]
@@ -530,6 +540,7 @@ def _anomaly(f: Filters, series: str, metric: str) -> dict:
 
 
 def cell_anomaly(f: Filters, series: str, limit: int = 30000) -> dict:
+    _check_squares(f)
     key = cache.make_key("ins_cellanom", get_revision(), {**f.key(), "series": series, "limit": limit})
     return cache.get_or_compute(key, lambda: _cell_anomaly(f, series, limit))
 
@@ -559,18 +570,20 @@ def _cell_anomaly(f: Filters, series: str, limit: int) -> dict:
                         reason=f"Insufficient history: {len(ref_years)} earlier year(s) with ≥ 80 % known days in this window; {MIN_YEARS} are needed.", **base)
     plats = ["Aqua"] if series == "FUSED" else [p for p in f.platforms if N.PLATFORM_SERIES[p] == series]
     hs = f.model_copy(update={"platforms": plats})
-    ci, cj, _ = cell_sql(f.grid)
-    parts, params = [], []
-    for y in ref_years + [f.end.year]:
-        a, b = f.start.replace(year=y - span), f.end.replace(year=y)
-        s, p = filtered_sql(hs, a, b)
-        parts.append(f"SELECT {ci} AS ci, {cj} AS cj, {y} AS y, count(*) AS n FROM ({s}) o GROUP BY ALL")
-        params += p
-    with cursor() as cur:
-        rows = cur.execute(" UNION ALL ".join(parts), params).fetchall()
+    windows = [(y, C.day_number(f.start.replace(year=y - span)), C.day_number(f.end.replace(year=y))) for y in ref_years + [f.end.year]]
+    first, last = windows[0][1], windows[-1][2]
+    window_of = np.zeros(last - first + 1, np.int64)  # the year whose window a day belongs to; windows are shorter than a year
+    for y, a, b in windows:
+        window_of[a - first:b - first + 1] = y
+    hit = C.select(hs, C.date_of(first), C.date_of(last))
+    p = C.Picked(hit)
+    year = window_of[p.day - first]
+    ncols = 36_000_000 // GRID_R[f.grid]
+    found, times = C.tally((p.cell(GRID_R[f.grid]) * 10_000 + year)[year > 0])
     cnt: dict[tuple[int, int], dict[int, int]] = {}
-    for a, b, y, n in rows:
-        cnt.setdefault((a, b), {})[y] = n
+    for key, n in zip(found.tolist(), times.tolist()):
+        place, y = divmod(key, 10_000)
+        cnt.setdefault((place % ncols, place // ncols), {})[y] = n
     r = GRID_R[f.grid]
     out = []
     for (a, b), m in cnt.items():

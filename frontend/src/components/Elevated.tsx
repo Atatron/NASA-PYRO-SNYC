@@ -1,75 +1,72 @@
-import type { Elevated as El, Period } from '../api'
+// Runs of days above a limit that the visitor sets: the rule in the form, the periods as a list.
+import type { ReactNode } from 'react'
+import type { Elevated as El, Period, Q } from '../api'
+import { amount, limitSays, span } from '../atlas/words'
 import { useApp, type ElevatedMode } from '../state'
-import { METRIC_INFO, SERIES_SHORT, diffDays, fmtDate, fmtNum } from '../util'
-import { Empty, ErrorNote, Icon, Info, Loading } from './ui'
+import { METRIC_INFO, SERIES_SHORT, cls, diffDays, fmtNum, plain } from '../util'
+import { MetricPick } from './ContextBar'
+import { RangePick } from './RangePick'
+import { Empty, ErrorNote, Loading } from './ui'
 
 export function selectPeriod(p: Period) {
-  const s = useApp.getState()
-  const len = diffDays(p.start, p.end) + 1
-  const mode = len <= 1 ? 1 : len <= 7 ? 7 : 30
-  // documented behavior: map shows a trailing window ending on the period's last day
-  s.set({ frameMode: mode as 1 | 7 | 30 })
+  const s = useApp.getState(), len = diffDays(p.start, p.end) + 1
+  // the map shows a window that ends on the last day of the period
+  s.set({ frameMode: len <= 1 ? 1 : len <= 7 ? 7 : 30 })
   s.setDate(p.end)
 }
 
+const MODES: Record<ElevatedMode, string> = { range_percentile: 'Percentile of the range', fixed: 'A number of your own', baseline: 'Usual high of the date, from earlier years' }
+const Row = ({ name, children }: { name: string; children: ReactNode }) => <label className="flex min-h-10 items-center justify-between gap-3 border-b border-line py-1 text-[13px]"><span className="text-muted">{name}</span>{children}</label>
+
 export function ElevatedSettings() {
-  const s = useApp()
+  const s = useApp(), num = (v: string, lo: number, hi: number, other: number) => Math.min(hi, Math.max(lo, v === '' || Number.isNaN(Number(v)) ? other : Number(v)))
   return (
-    <div className="flex flex-wrap items-end gap-3 text-xs">
-      <label className="flex flex-col gap-1"><span className="label">Threshold mode</span>
-        <select className="field" value={s.elevatedMode} onChange={(e) => s.set({ elevatedMode: e.target.value as ElevatedMode })}>
-          <option value="range_percentile">Within-range percentile (descriptive)</option>
-          <option value="fixed">User-defined activity threshold</option>
-          <option value="baseline">Historical seasonal baseline (needs ≥5 prior years)</option>
-        </select>
-      </label>
-      {s.elevatedMode === 'range_percentile' && <label className="flex flex-col gap-1"><span className="label">Percentile</span>
-        <input type="number" className="field w-20" min={50} max={99.9} step={1} value={s.percentile} onChange={(e) => s.set({ percentile: Math.min(99.9, Math.max(50, Number(e.target.value) || 90)) })} /></label>}
-      {s.elevatedMode === 'fixed' && <label className="flex flex-col gap-1"><span className="label">Threshold ({METRIC_INFO[s.metric].unit})</span>
-        <input type="number" className="field w-24" min={0} step="any" value={s.threshold ?? ''} placeholder="enter value" onChange={(e) => s.set({ threshold: e.target.value === '' ? null : Number(e.target.value) })} /></label>}
-      <label className="flex flex-col gap-1"><span className="label">Min. consecutive days</span>
-        <input type="number" className="field w-20" min={1} max={60} value={s.minDays} onChange={(e) => s.set({ minDays: Math.min(60, Math.max(1, Number(e.target.value) || 3)) })} /></label>
-      <label className="flex flex-col gap-1"><span className="label">Min. activity</span>
-        <input type="number" className="field w-20" min={0} step="any" value={s.minActivity} onChange={(e) => s.set({ minActivity: Math.max(0, Number(e.target.value) || 0) })} /></label>
+    <div className="border-t border-line text-[13px]">
+      <div className="flex min-h-10 items-center justify-between gap-3 border-b border-line py-1"><span className="text-muted">Range</span><RangePick /></div>
+      <div className="flex min-h-10 items-center justify-between gap-3 border-b border-line py-1"><span className="text-muted">Measure</span><MetricPick /></div>
+      <Row name="Limit"><select className="field max-w-[13rem]" value={s.elevatedMode} onChange={(e) => s.set({ elevatedMode: e.target.value as ElevatedMode })}>{(Object.keys(MODES) as ElevatedMode[]).map((m) => <option key={m} value={m}>{MODES[m]}</option>)}</select></Row>
+      {s.elevatedMode === 'range_percentile' && <Row name="Percentile"><input type="number" className="field num w-24" min={50} max={99.9} step={1} value={s.percentile} onChange={(e) => s.set({ percentile: num(e.target.value, 50, 99.9, 90) })} /></Row>}
+      {s.elevatedMode === 'fixed' && <Row name={`More than, ${METRIC_INFO[s.metric].unit}`}><input type="number" className="field num w-28" min={0} step="any" value={s.threshold ?? ''} placeholder="Number" onChange={(e) => s.set({ threshold: e.target.value === '' ? null : num(e.target.value, 0, 1e9, 0) })} /></Row>}
+      {s.elevatedMode === 'baseline' && <><Row name="Days around the date"><input type="number" className="field num w-24" min={3} max={45} value={s.baselineWindow} onChange={(e) => s.set({ baselineWindow: num(e.target.value, 3, 45, 15) })} /></Row><Row name="Earlier years needed"><input type="number" className="field num w-24" min={1} max={30} value={s.baselineMinYears} onChange={(e) => s.set({ baselineMinYears: num(e.target.value, 1, 30, 5) })} /></Row></>}
+      <Row name="Days in a row, at least"><input type="number" className="field num w-24" min={1} max={60} value={s.minDays} onChange={(e) => s.set({ minDays: num(e.target.value, 1, 60, 3) })} /></Row>
+      <Row name="Ignore days at or below"><input type="number" className="field num w-24" min={0} step="any" value={s.minActivity} onChange={(e) => s.set({ minActivity: num(e.target.value, 0, 1e9, 0) })} /></Row>
     </div>
   )
 }
 
-export function ElevatedList({ q, compact = false }: { q: { data: El | null; loading: boolean; error: string | null }; compact?: boolean }) {
+/** The days of a period as bars, with its limit as a line. */
+function Strip({ values, limits }: { values: number[]; limits: number[] }) {
+  const w = Math.min(9, 150 / values.length), h = 30, top = Math.max(...values, ...limits, 1e-9), steady = limits.every((v) => v === limits[0])
+  return <svg width={w * values.length} height={h} aria-hidden className="shrink-0">{values.map((v, i) => <rect key={i} x={i * w} y={h - (v / top) * h} width={Math.max(1, w - 1)} height={(v / top) * h} fill="var(--c-flag)" />)}{steady && <line x1={0} x2={w * values.length} y1={h - (limits[0] / top) * h} y2={h - (limits[0] / top) * h} stroke="var(--c-ink)" strokeDasharray="2 2" />}</svg>
+}
+
+export function ElevatedList({ q }: { q: Q<El> }) {
   const s = useApp()
-  if (q.error) return <ErrorNote msg={q.error} />
-  if (!q.data && !q.loading) return <Empty title="No sensor selected">The selected primary sensor is not among the selected or imported platforms. Choose another sensor at the top.</Empty>
-  if (!q.data) return <Loading label="Evaluating elevated-period rule…" />
+  if (q.error) return <ErrorNote msg={`The periods could not be worked out: ${q.error}`} retry={q.retry} />
+  if (!q.data && !q.loading) return <Empty title="No sensor to look at">The chosen series is not among the chosen satellites. Choose another series at the top.</Empty>
+  if (!q.data) return <Loading label="Looking for periods above the limit" />
   const d = q.data
   return (
-    <div className="space-y-2" data-testid="elevated-list">
-      <p className="text-[11px] leading-snug text-muted">
-        <b className="text-ink">{d.rule.threshold.label ?? 'Rule'}</b>: {d.rule.threshold.description ?? ''} Runs need ≥{d.rule.min_consecutive_days} consecutive UTC days and ≥{d.rule.min_activity} {METRIC_INFO[s.metric].unit}. {d.rule.status}
-        <Info>{d.rule.missing_days} {d.disclaimer}</Info>
-      </p>
-      {d.unavailable ? <Empty title="Not available for this configuration">{d.unavailable}</Empty>
-        : d.periods.length === 0 ? <Empty title="No period qualifies">No run of ≥{d.rule.min_consecutive_days} consecutive days exceeds the threshold for {SERIES_SHORT[s.series]} in this AOI and range. Adjust the rule, sensor, or range to explore.</Empty>
+    <div data-testid="elevated-list">
+      <p className="mb-3 text-[13px] leading-relaxed text-muted">{d.unavailable ? null : <>{limitSays(d.rule.threshold, s.metric)} {d.rule.min_consecutive_days === 1 ? 'Every such day is listed.' : `${d.rule.min_consecutive_days} such days in a row make a period.`}</>}</p>
+      {d.unavailable ? <Empty title="This limit cannot be worked out here">{plain(d.unavailable)}</Empty>
+        : d.periods.length === 0 ? <Empty title="No period is above this limit">Lower the limit, ask for fewer days in a row, or choose a longer range. Series: {SERIES_SHORT[s.series]}.</Empty>
           : (
-            <ol className="space-y-2">
-              {(compact ? d.periods.slice(0, 6) : d.periods).map((p) => {
-                const active = s.date >= p.start && s.date <= p.end
+            <ol className="border-b border-line">
+              {d.periods.map((p) => {
+                const on = s.date >= p.start && s.date <= p.end
                 return (
-                  <li key={p.start}>
-                    <button className={`w-full rounded-lg border p-2.5 text-left text-xs hover:bg-soft ${active ? 'border-flag bg-red-50 dark:bg-red-950/40' : 'border-line'}`} onClick={() => selectPeriod(p)}
-                      aria-label={`Elevated observed activity ${p.start} to ${p.end}; select to show on map and timeline`}>
-                      <div className="flex items-center gap-2 font-semibold"><Icon name="flag" className="h-3.5 w-3.5 text-flag" /><span>{fmtDate(p.start)} – {fmtDate(p.end)}</span><span className="chip bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100">{p.duration_days} days</span></div>
-                      <div className="mt-1 text-muted">Peak {fmtNum(p.peak, 1)} {p.unit} on {p.peak_date} · {p.series_label}</div>
-                      {!compact && <p className="mt-1 leading-snug">{p.reason}</p>}
-                      {!compact && <p className="mt-1 text-muted">Daily values: {p.values.map((v) => fmtNum(v, 1)).join(', ')}</p>}
-                      {p.coverage_notes.map((n) => <p key={n} className="mt-1 text-amber-800 dark:text-amber-300">⚠ {n}</p>)}
+                  <li key={p.start} className="border-t border-line">
+                    <button type="button" className={cls('flex w-full items-center justify-between gap-4 py-2 text-left hover:bg-hover', on && 'bg-soft')} aria-pressed={on} onClick={() => selectPeriod(p)} aria-label={`${span(p.start, p.end)}, ${p.duration_days} days above the limit. Go to its last day`}>
+                      <span className="min-w-0"><span className="block text-sm font-bold">{span(p.start, p.end)}</span><span className="num block text-[13px] text-muted">{p.duration_days} days, highest {amount(p.peak, s.metric)} on {span(p.peak_date, p.peak_date).replace(/ \d{4}$/, '')}, {fmtNum(p.total)} in all</span>
+                        {p.coverage_notes.map((n) => <span key={n} className="mt-0.5 block text-[13px] text-[var(--c-warn-ink)]">{plain(n)}</span>)}</span>
+                      <Strip values={p.values} limits={p.thresholds} />
                     </button>
                   </li>
                 )
               })}
-              {compact && d.periods.length > 6 && <li className="text-[11px] text-muted">+{d.periods.length - 6} more in Historical Patterns.</li>}
             </ol>
           )}
-      <p className="text-[10px] text-muted">{d.disclaimer} Excluded types: {d.filter_disclosure.types_excluded.join(', ') || 'none'}.</p>
     </div>
   )
 }

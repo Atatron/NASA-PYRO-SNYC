@@ -8,16 +8,18 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
+from typing import NamedTuple
 
 import httpx
 import numpy as np
-import shapely
 
 from . import aoi as A
-from . import climate
+from . import cache, climate
+from . import columns as C
 from . import firms
 from . import normalize as N
 from .config import get_settings
@@ -27,37 +29,85 @@ from .query import Filters
 NRT_SOURCE = {"MODIS": ("MODIS_NRT", "MODIS"), "VIIRS_SNPP": ("VIIRS_SNPP_NRT", "VIIRS"),
               "VIIRS_N20": ("VIIRS_NOAA20_NRT", "VIIRS"), "VIIRS_N21": ("VIIRS_NOAA21_NRT", "VIIRS")}
 NOW_DAYS = 10
-CACHE_SECONDS = 1800
-_cache: dict[tuple, tuple[float, list[dict]]] = {}
-_lock = threading.Lock()
+MIN_DAYS = 3             # whole days with a record that the window needs before it is compared
+WIDER_DEG = 10.0         # how far around the area a day without rows is checked for any sign of the satellite
+BLOCK_DEG = 5            # rows are fetched for whole blocks of the map, so that neighbouring areas share an answer
+KEEP_SECONDS = 1800
+_archive = threading.Lock()  # these requests do not queue with the others, since they mostly wait for FIRMS; their look into the archive does
+
+
+class Row(NamedTuple):
+    lat: float
+    lon: float
+    day: date
+    platform: str
+    conf_num: int | None
+    conf_cat: str
+    daynight: str | None
+    type_code: int | None
+
+
+class Feed(NamedTuple):
+    rows: list[Row]
+    rejected: int
 
 
 def _utc_today() -> date:
     return datetime.now(timezone.utc).date()
 
 
-def _fetch_rows(source: str, bbox, start: date, end: date, client: httpx.Client | None = None) -> list[dict]:
-    key = get_settings().firms_map_key
-    if not key:
+def _blocks(b: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    out = lambda v, way: float(way(v / BLOCK_DEG) * BLOCK_DEG)
+    return out(b[0], math.floor), out(b[1], math.floor), out(b[2], math.ceil), out(b[3], math.ceil)
+
+
+def _feed(source: str, instrument: str, bbox, start: date, end: date, client: httpx.Client | None = None) -> Feed:
+    """The rows of the blocks around a box. FIRMS is asked once for everybody who wants them within half an hour."""
+    if not get_settings().firms_map_key:
         raise firms.FirmsError("No FIRMS MAP_KEY is configured on the server, so near-real-time data cannot be fetched.")
-    ck = (source, tuple(round(x, 5) for x in bbox), start, end)
-    with _lock:
-        hit = _cache.get(ck)
-        if hit and time.time() - hit[0] < CACHE_SECONDS:
-            return hit[1]
-    own = client is None
-    client = client or httpx.Client(follow_redirects=True)
-    rows: list[dict] = []
+    box = _blocks(bbox)
+    key = cache.make_key("nrt", 0, {"source": source, "box": box, "start": start, "end": end, "time": int(time.time() // KEEP_SECONDS)})
+    return cache.get_or_compute(key, lambda: _read(source, instrument, box, start, end, client))
+
+
+def _read(source: str, instrument: str, box, start: date, end: date, client: httpx.Client | None) -> Feed:
+    own, client = client is None, client or httpx.Client(follow_redirects=True)
+    rows, rejected = [], 0
     try:
         for d, n in firms.split_windows(start, end):
-            body = firms.fetch_window(client, key, source, bbox, d, n)
-            rows += list(csv.DictReader(io.StringIO(body)))
+            # one attempt: somebody is waiting for the page, and can ask again
+            body = firms.fetch_window(client, get_settings().firms_map_key, source, box, d, n, tries=1, timeout=20)
+            for r in csv.DictReader(io.StringIO(body)):
+                try:
+                    o = N.normalize_row(r, instrument, "NRT")
+                except Exception:
+                    rejected += 1
+                    continue
+                rows.append(Row(o.lat, o.lon, o.acq_date, o.platform, o.conf_num, o.conf_cat, o.daynight, o.type_code))
     finally:
         if own:
             client.close()
-    with _lock:
-        _cache[ck] = (time.time(), rows)
-    return rows
+    return Feed(rows, rejected)
+
+
+def _days_seen(feed: Feed, plats: set[str]) -> set[date]:
+    """Dates on which one of the satellites reported anything at all."""
+    return {r.day for r in feed.rows if r.platform in plats}
+
+
+def _wider(b: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    w, s, e, n = b
+    return max(-180.0, w - WIDER_DEG), max(-90.0, s - WIDER_DEG), min(180.0, e + WIDER_DEG), min(90.0, n + WIDER_DEG)
+
+
+def _good(r: Row, instrument: str, f: Filters) -> bool:
+    if instrument == "MODIS" and (r.conf_num is None or r.conf_num < f.modis_min_conf):
+        return False
+    if instrument == "VIIRS" and r.conf_cat not in f.viirs_conf:
+        return False
+    if r.daynight is not None and r.daynight not in f.daynight:
+        return False
+    return ("unknown" if r.type_code is None else str(r.type_code)) in f.types
 
 
 def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.Client | None = None, today: date | None = None) -> dict:
@@ -73,44 +123,30 @@ def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.
     start = end - timedelta(days=days - 1)
     w, s, e, n = geom.bounds
     bbox = firms.validate_bbox((max(-180, w), max(-90, s), min(180, e), min(90, n)))
-    raw = _fetch_rows(source, bbox, start, end, client)
+    feed = _feed(source, instrument, bbox, start, end, client)
     plats = set(p for p in f.platforms if N.PLATFORM_SERIES[p] == series)
     counts = {start + timedelta(days=k): 0 for k in range(days)}
-    rejected = outside = filtered = 0
-    lats, lons, obs = [], [], []
-    for r in raw:
-        try:
-            o = N.normalize_row(r, instrument, "NRT")
-        except Exception:
-            rejected += 1
+    at = np.rint(np.array([(r.lon, r.lat) for r in feed.rows], float).reshape(-1, 2) * 1e5).astype(np.int64)
+    inside = C.inside(geom, at[:, 0], at[:, 1])
+    outside, filtered = int(np.count_nonzero(~inside)), 0
+    for r, within in zip(feed.rows, inside.tolist()):
+        if not within:
             continue
-        lats.append(o.lat); lons.append(o.lon); obs.append(o)
-    inside = shapely.contains_xy(geom, np.asarray(lons, dtype=float), np.asarray(lats, dtype=float)) if obs else []
-    boundary = shapely.intersects_xy(geom.boundary, np.asarray(lons, dtype=float), np.asarray(lats, dtype=float)) if obs else []
-    for o, ins, onb in zip(obs, inside, boundary):
-        if not (ins or onb):
-            outside += 1
-            continue
-        if o.platform not in plats:
+        if not (r.platform in plats and _good(r, instrument, f)):
             filtered += 1
-            continue
-        if instrument == "MODIS" and (o.conf_num is None or o.conf_num < f.modis_min_conf):
-            filtered += 1
-            continue
-        if instrument == "VIIRS" and o.conf_cat not in f.viirs_conf:
-            filtered += 1
-            continue
-        if o.daynight is not None and o.daynight not in f.daynight:
-            filtered += 1
-            continue
-        if (str(o.type_code) not in f.types) if o.type_code is not None else "unknown" not in f.types:
-            filtered += 1
-            continue
-        if o.acq_date in counts:
-            counts[o.acq_date] += 1
+        elif r.day in counts:
+            counts[r.day] += 1
+    # FIRMS answers an outage and a day without fire with the same empty file. A day counts as zero only when the satellite
+    # reported something in the wider surroundings; otherwise there is no record of it.
+    seen = _days_seen(feed, plats)
+    if any(d not in seen for d in counts):
+        seen |= _days_seen(_feed(source, instrument, _wider(bbox), start, end, client), plats)
+    reported = [d for d in counts if d in seen]
+    whole = [d for d in reported if d < end]        # today's overpasses are not all in yet
     # history for scoring (archive, same AOI/filters/series)
     hf = f.model_copy(update={"end": min(f.end, end)})
-    h, dates, vals = _history(hf, series, "detections")
+    with _archive:
+        h, dates, vals = _history(hf, series, "detections")
     years = _year_table(dates, vals)
     elig = sorted(y for y, r in years.items() if r["eligible"])
     by = dict(zip(dates, vals))
@@ -129,40 +165,45 @@ def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.
             if len(known) >= 0.8 * len(win):
                 used += 1
                 refs.extend(known)
-        rec = {"date": d.isoformat(), "nrt_detections": x, "reference_years": used}
-        if used >= MIN_YEARS:
+        rec = {"date": d.isoformat(), "nrt_detections": x if d in reported else None, "reference_years": used}
+        if d not in reported:
+            rec.update(state="no record", z=None, band=None)
+        elif d not in whole:
+            rec.update(state="incomplete", z=None, band=None)
+        elif used >= MIN_YEARS:
             rec.update(_finish(robust_score(x, refs), ANOMALY_FLOOR["day"], x, refs), state="scored")
         else:
             rec.update(state="insufficient history", z=None, band=None)
         out_days.append(rec)
-    total = sum(counts.values())
-    scored = [r for r in out_days if r.get("z") is not None]
+    total = sum(counts[d] for d in reported) if reported else None
     week_refs = []
     for y in elig:
         if y >= end.year:
             continue
         try:
-            a = start.replace(year=y); b = end.replace(year=y)
+            win = [by.get(d.replace(year=y + d.year - end.year)) for d in whole]
         except ValueError:
             continue
-        win = [by.get(a + timedelta(days=k)) for k in range((b - a).days + 1)]
-        if all(v is not None for v in win):
+        if win and all(v is not None for v in win):
             week_refs.append({"year": y, "total": float(sum(win))})
     window = None
-    if len(week_refs) >= MIN_YEARS:
+    if len(week_refs) >= MIN_YEARS and len(whole) >= MIN_DAYS:
         refs = [r["total"] for r in week_refs]
-        window = _finish(robust_score(total, refs), ANOMALY_FLOOR["week"], total, refs)
+        value = sum(counts[d] for d in whole)
+        window = _finish(robust_score(value, refs), ANOMALY_FLOOR["week"], value, refs)
+        window["days"] = len(whole)
         window["higher_than_years"] = sum(1 for v in refs if v < total)
         window["n_years"] = len(refs)
-        window["sentence"] = (f"{total} NRT detections in the last {days} days, more than in {window['higher_than_years']} of {len(refs)} "
-                              f"past years for the same dates (median {np.median(refs):g}).")
+        window["sentence"] = (f"{value} NRT detections on {len(whole)} days since {start.isoformat()}, more than in {window['higher_than_years']} "
+                              f"of {len(refs)} past years for the same dates (median {np.median(refs):g}).")
     return {"available": True, "series": series, "series_label": N.SERIES_LABEL[series], "source": source, "aoi": A.describe(f.aoi)["name"],
-            "window": {"start": start.isoformat(), "end": end.isoformat(), "days": days}, "days": out_days, "total": total,
+            "window": {"start": start.isoformat(), "end": end.isoformat(), "days": days}, "days": out_days, "total": total, "days_with_record": len(reported),
             "window_score": window, "reference_windows": week_refs, "climate_now": climate.latest(),
-            "counts": {"rows_fetched": len(raw), "rejected_rows": rejected, "outside_aoi": outside, "filtered_out": filtered},
+            "counts": {"rows_fetched": len(feed.rows) + feed.rejected, "rejected_rows": feed.rejected, "outside_aoi": outside, "filtered_out": filtered},
             "method_version": INSIGHTS_VERSION, "disclaimer": DISCLAIMER,
             "notes": ["Near-real-time (NRT) data are provisional and are replaced by standard data later; counts can change.",
                       "NRT rows are not stored. The history uses the archive with the same AOI, filters and sensor series.",
                       "The FIRMS area files used here may not carry the 'type' column; when it is missing, static sources cannot be "
                       "removed from NRT counts, while the archive history uses the type filter.",
-                      "The most recent day is usually incomplete until all overpasses are processed."]}
+                      "Today is shown but not scored or compared: its overpasses are not all processed yet.",
+                      "A day on which the satellite reported nothing in the wider surroundings either has no record. It is not a zero."]}
