@@ -16,8 +16,8 @@ export async function download(url: string, { heavy = false, headers, signal }: 
     try {
       // a browser would join a second request for a file to the one that still fills its cache, and wait with it: 'reload' starts afresh
       const got = await attempt(url, { headers, credentials: apart ? 'omit' : 'same-origin', cache: i ? 'reload' : 'default' }, patience, signal)
-      if (got.ok || !apart) return got
-      refused = got // a protected copy of the site answers only requests with credentials
+      if (got.ok || refused) return got
+      refused = got // believed when heard twice: a file can be missing while a new version goes live, and a protected copy of the site wants credentials
     } catch (e) {
       if (signal?.aborted) throw e
       failure = e

@@ -1,5 +1,6 @@
 // Creates the globe inside a React tree and hands it to the components drawn on top of it.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { missingFile } from '../again'
 import type { Stage, StageHooks } from '../stage/engine'
 import { cls } from '../util'
 
@@ -43,7 +44,11 @@ export function StageHost({ hooks, veiled, onFail, children }: { hooks: StageHoo
       watch.observe(el)
       setStage(s)
       patience = window.setTimeout(() => h().whole?.(), PATIENCE_MS)
-    }).catch(() => { if (!gone) latest.current.onFail('This browser does not offer WebGL 2, which the globe needs.') })
+    }).catch((e) => {
+      const file = missingFile(e)
+      if (gone || (file !== null && window.openAgain?.(file))) return
+      latest.current.onFail(file === null ? 'This browser does not offer WebGL 2, which the globe needs.' : 'The program of the globe did not arrive.')
+    })
     return () => { gone = true; window.clearTimeout(patience); watch.disconnect(); setStage(null); s?.dispose(); canvas.remove(); overlay.remove() }
   }, [])
 

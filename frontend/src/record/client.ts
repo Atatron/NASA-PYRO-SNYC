@@ -11,6 +11,7 @@ import { toInstances, type Instances } from './frame'
 import { PLATFORMS, type Platform } from './orbit'
 import { decodeRing, sharedBorders } from './outlines'
 import type { Reply, Request } from './worker'
+import RecordWorker from './worker?worker&inline' // inside the program: one file less that can go missing
 
 export const RECORD_BASE = '/record/'
 const DAYS_KEPT = 90
@@ -75,7 +76,7 @@ const waiting = new Map<number, { resolve: (r: Instances | undefined) => void; r
 
 function ask(body: Body): Promise<Instances | undefined> {
   if (!worker) {
-    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+    worker = new RecordWorker()
     worker.onmessage = (e: MessageEvent<Reply>) => {
       const w = waiting.get(e.data.id)
       waiting.delete(e.data.id)
