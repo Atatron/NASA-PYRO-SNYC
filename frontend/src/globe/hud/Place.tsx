@@ -33,7 +33,7 @@ function useFit(text: string, largest: number, smallest: number) {
 export function Place({ regions, title, small = false }: { regions: Region[]; title: string; small?: boolean }) {
   const s = useApp(), shape = useGlobe((x) => x.shape)
   const lo = s.dataRange?.[0] ?? '2000-11-01', hi = s.dataRange?.[1] ?? '2026-11-14'
-  const name = shape?.id === s.aoi ? shape.name : shortName(regions.find((r) => r.id === s.aoi)?.name ?? 'Area'), fitted = useFit(name, small ? 26 : 38, 18), day = longDate(s.date), dayFitted = useFit(day, small ? 17 : 21, 14)
+  const name = shape?.id === s.aoi ? shape.name : shortName(regions.find((r) => r.id === s.aoi)?.name ?? (s.aoi === 'region:indonesia' ? 'Indonesia' : 'Area')), fitted = useFit(name, small ? 26 : 38, 18), day = longDate(s.date), dayFitted = useFit(day, small ? 17 : 21, 14)
   return (
     <div>
       <h1 className="sr-only">{title}</h1>

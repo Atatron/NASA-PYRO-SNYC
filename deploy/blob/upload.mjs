@@ -12,7 +12,7 @@ const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'))
 const token = process.env.BLOB_READ_WRITE_TOKEN
 
 if (!token) {
-  console.log('[pyrosync blob] No Blob store connected (BLOB_READ_WRITE_TOKEN missing): skipping upload. The demo falls back to the bundled slim database.')
+  console.log('[pyrosync blob] No Blob store connected (BLOB_READ_WRITE_TOKEN missing): skipping upload. The function reads the archive from base_url in manifest.json.')
   process.exit(0)
 }
 
