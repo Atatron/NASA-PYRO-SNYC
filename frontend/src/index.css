@@ -166,6 +166,11 @@ textarea.field { height: auto; padding: .375rem .625rem; }
 @media (pointer: coarse) {
   .btn, .field, .pick, .views > a { min-height: 2.75rem; }
   .seg > button { min-height: 2.625rem; }
+  summary { min-height: 2.75rem; align-items: center; }
+  /* a link that stands alone is as tall as a button; the small question mark keeps its size and also answers beside itself */
+  .tap { display: inline-flex; min-height: 2.75rem; align-items: center; }
+  .tap-around { position: relative; }
+  .tap-around::after { content: ""; position: absolute; z-index: 1; inset: -.875rem; }
 }
 
 .hatch { background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--c-muted) 55%, transparent) 0 1.5px, transparent 1.5px 5px); }

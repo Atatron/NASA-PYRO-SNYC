@@ -17,7 +17,7 @@ export function Info({ children, label = 'More information' }: { children: React
   return (
     <span className="relative inline-block align-middle">
       <button type="button" aria-label={label} aria-expanded={open} aria-describedby={open ? id : undefined}
-        className="ml-1.5 inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border border-edge text-[11px] font-bold text-muted hover:border-ink hover:text-ink active:bg-soft"
+        className="tap-around ml-1.5 inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border border-edge text-[11px] font-bold text-muted hover:border-ink hover:text-ink active:bg-soft"
         onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>?</button>
       {open && (
         <span id={id} role="tooltip" className="absolute left-1/2 top-6 z-[1200] w-[min(18rem,80vw)] -translate-x-1/2 border border-line bg-raised p-3 text-left text-xs font-normal leading-relaxed text-ink">

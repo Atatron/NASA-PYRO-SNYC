@@ -48,5 +48,5 @@ export const ratioSteps = (): string[] => pick(['#1f4f8a', '#7fb0e2', '#c3c7cc',
 export const ratioColor = (r: number | null): string => (r === null ? 'transparent' : ratioSteps()[r < 0.67 ? 0 : r < 0.8 ? 1 : r <= 1.25 ? 2 : r <= 1.5 ? 3 : 4])
 
 const luminance = (hex: string): number => [1, 3, 5].reduce((sum, i, k) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return sum + [0.2126, 0.7152, 0.0722][k] * (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) }, 0)
-/** Black or white, whichever reads better on a filled cell. */
-export const inkOn = (hex: string): string => { const l = luminance(hex); return (l + 0.05) / 0.053 > 1.05 / (l + 0.05) ? '#0b0d10' : '#ffffff' }
+/** Black or white, whichever reads better on a filled cell. With the softer black of the texts neither would reach 4.5 to 1 on a middle orange. */
+export const inkOn = (hex: string): string => { const l = luminance(hex) + 0.05; return l / 0.05 > 1.05 / l ? '#000000' : '#ffffff' }

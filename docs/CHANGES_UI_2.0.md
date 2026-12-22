@@ -16,6 +16,7 @@ harmonized index are the same as in 1.7. The version before this one is kept in 
 | Methods | One day worked out step by step, the limits of the numbers, sources, downloads and imports. |
 
 Headlines state the finding for the chosen area and day and change with them. Every page works in a light and a dark theme, on a phone and on paper.
+Text on plain and coloured areas has at least the contrast that WCAG AA asks for: 4.5 to 1, large text 3 to 1. On touch screens buttons and links that stand alone are at least 42 pixels high; points in a chart are smaller.
 
 ## Speed and stability
 

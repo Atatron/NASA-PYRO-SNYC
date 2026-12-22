@@ -59,10 +59,10 @@ export function YearStrip({ height = 62 }: { height?: number }) {
   const mark = chosen === year ? diffDays(y.from, s.date) : null
   return (
     <div data-testid="year-strip" className="min-w-0">
-      <div className="mb-1 flex items-center gap-1 text-xs">
-        <button type="button" className="flex h-7 w-7 items-center justify-center hover:bg-hover active:bg-soft disabled:opacity-35" aria-label="Previous year" disabled={year <= years[years.length - 1]} onClick={() => setYear(year - 1)}><Icon name="prev" className="h-4 w-4" /></button>
-        <select className="num cursor-pointer bg-transparent py-1 font-bold [&>option]:bg-panel" aria-label="Year on the strip" value={year} onChange={(e) => setYear(Number(e.target.value))}>{years.map((v) => <option key={v}>{v}</option>)}</select>
-        <button type="button" className="flex h-7 w-7 items-center justify-center hover:bg-hover active:bg-soft disabled:opacity-35" aria-label="Next year" disabled={year >= years[0]} onClick={() => setYear(year + 1)}><Icon name="next" className="h-4 w-4" /></button>
+      <div className="relative z-[1] mb-1 flex items-center gap-1 text-xs">
+        <button type="button" className="flex h-7 w-7 items-center justify-center hover:bg-hover active:bg-soft disabled:opacity-35 pointer-coarse:-my-2 pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Previous year" disabled={year <= years[years.length - 1]} onClick={() => setYear(year - 1)}><Icon name="prev" className="h-4 w-4" /></button>
+        <select className="num cursor-pointer bg-transparent py-1 font-bold pointer-coarse:-my-2 pointer-coarse:min-h-11 [&>option]:bg-panel" aria-label="Year on the strip" value={year} onChange={(e) => setYear(Number(e.target.value))}>{years.map((v) => <option key={v}>{v}</option>)}</select>
+        <button type="button" className="flex h-7 w-7 items-center justify-center hover:bg-hover active:bg-soft disabled:opacity-35 pointer-coarse:-my-2 pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Next year" disabled={year >= years[0]} onClick={() => setYear(year + 1)}><Icon name="next" className="h-4 w-4" /></button>
         <span className="num ml-1 min-w-0 truncate text-muted" aria-live="off">{day ? <><b className="text-ink">{fmtDate(day)}</b>{' '}{value === undefined || value === null || Number.isNaN(value) ? 'unknown' : `${fmtNum(value, 1)}`}</> : `${series === 'FUSED' ? 'Harmonized index' : `${SERIES_SHORT[series]} detections`} per day`}</span>
       </div>
       <div ref={box} role="slider" tabIndex={0} aria-label={`Day of ${year}`} aria-valuemin={1} aria-valuemax={n} aria-valuenow={(mark ?? 0) + 1} aria-valuetext={fmtDate(s.date)} data-testid="year-bars"
