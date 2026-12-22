@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
 import { keepAddress } from './address'
+import { Boundary } from './components/Boundary'
 import { keepPrintable } from './print'
 import { useApp } from './state'
 
@@ -11,4 +12,4 @@ if (page === 'story' || (page === 'explore' && surface === 'globe')) void import
 
 keepAddress()
 keepPrintable()
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><Boundary waiting={null}><App /></Boundary></StrictMode>)

@@ -27,6 +27,8 @@ Headlines state the finding for the chosen area and day and change with them. Ev
 * Pictures travel on a connection of their own, and a download that receives nothing for three seconds is asked again. On the line used
   for testing, pictures could freeze the one connection of the browser; four of eight first visits then waited over 20 seconds for the
   detections. Now a frozen download costs the page about three seconds.
+* When a file of the page does not arrive, for example in the seconds in which a new version goes live, the page opens itself again. A page
+  that still fails says so, and the others keep working.
 * On 23 December 2026 the online copy answered all 43 kinds of question that the pages ask. The slowest chart took 14 s with four
   questions at once, and the ZIP with all single records of 2015 took 25 s.
 

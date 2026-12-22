@@ -32,6 +32,30 @@
         try { if (localStorage.getItem('pyrosync-theme-2') === 'light' && !/page=(explore|story)/.test(hash)) root.classList.remove('dark') } catch (e) { /* no storage: dark */ }
       })(document.documentElement, location.hash)
     </script>
+    <script>
+      // While a new version goes live, files of the page can be missing for some seconds. Then it opens again, past the browser's cache, at most three times a minute.
+      window.openAgain = function (file) {
+        if (openAgain.due) return true // the browser and the program can both report the same file
+        var now = Date.now(), past
+        try {
+          past = JSON.parse(sessionStorage.getItem('pyrosync-again') || '[]').filter(function (t) { return now - t < 60000 })
+          if (past.length > 2) return false
+          sessionStorage.setItem('pyrosync-again', JSON.stringify(past.concat(now)))
+        } catch (e) { return false }
+        openAgain.due = true
+        var files = [].map.call(document.querySelectorAll('script[src], link[rel=modulepreload], link[rel=stylesheet]'), function (x) { return x.src || x.href }).concat(file || [])
+        setTimeout(function () {
+          var open = function () { location.reload() }
+          setTimeout(open, 6000)
+          Promise.all(files.map(function (f) { return fetch(f, { cache: 'reload' }) })).then(open, open)
+        }, 1000 + 2000 * past.length)
+        return true
+      }
+      addEventListener('error', function (e) {
+        var file = e.target && (e.target.src || e.target.href)
+        if (/\/assets\/.+\.(js|css)$/.test(file)) window.openAgain(file)
+      }, true)
+    </script>
   </head>
   <body>
     <picture id="poster">

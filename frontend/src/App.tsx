@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { clearCache, remember, setCacheRevision, useLoadProgress, type Inventory, type Region } from './api'
 import pkg from '../package.json'
+import { Boundary } from './components/Boundary'
 import { ContextBar } from './components/ContextBar'
 import { BottomNav, Header } from './components/Header'
 import { PageLink } from './components/PageLink'
@@ -22,6 +23,7 @@ const HarmonizationPage = lazy(() => import('./pages/HarmonizationPage'))
 const InsightsPage = lazy(() => import('./pages/InsightsPage'))
 
 const TITLE = document.title // of the opening, from index.html
+const DARK = <div className="dark fixed inset-0 bg-bg text-ink" />
 const phone = () => Math.min(window.screen.width, window.screen.height) < 600
 
 export default function App() {
@@ -41,7 +43,7 @@ export default function App() {
       <a href="#main" onClick={toContent} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[2000] focus:bg-ink focus:p-2 focus:text-bg">Skip to content</a>
       <Header over={s.page === 'story' ? 'opening' : globe || flat ? 'instrument' : null} dataset={dataset} />
       {(globe || (opened.current && !phone())) && <div className={globe ? 'contents' : 'hidden'}><GlobePage active={globe} regions={regions} /></div>}
-      {flat && <Suspense fallback={<div className="dark fixed inset-0 bg-bg text-ink" />}><FlatMap regions={regions} /></Suspense>}
+      {flat && <Boundary waiting={DARK}><Suspense fallback={DARK}><FlatMap regions={regions} /></Suspense></Boundary>}
       {!globe && !flat && <AnalysisPages regions={regions} inv={inv} />}
       <BottomNav />
     </div>
@@ -57,7 +59,7 @@ function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inven
       <main id="main" key={`${s.page}${view.insView}${view.wbView}${view.metView}`} className="min-h-0 flex-1 overflow-auto max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         {!empty && <Views />}
         {inv.error && <div className="mx-auto max-w-[1560px] px-4 pt-6 md:px-8 lg:px-12"><div role="alert" className="note-warn max-w-[80ch] px-3 py-2 text-sm">The analysis server does not answer ({inv.error}). Figures drawn from the packed record still work. Reload this page in a minute for the rest, or start the backend if you run PyroSync yourself.</div></div>}
-        <Suspense fallback={<Waiting label="Loading the page" />}>
+        <Boundary waiting={<Waiting label="Loading the page" />}><Suspense fallback={<Waiting label="Loading the page" />}>
           {empty && s.page !== 'data' ? <NothingImported />
             : s.page === 'data' ? <MethodsPage view={empty ? 'files' : view.metView} regions={regions} />
               : s.page === 'calendar' ? <CalendarPage />
@@ -65,7 +67,7 @@ function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inven
                   : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
                     : s.page === 'insights' ? <InsightsPage view={view.insView} />
                       : <Workbench regions={regions} view={view.wbView} />}
-        </Suspense>
+        </Suspense></Boundary>
         <PageFoot />
       </main>
     </>

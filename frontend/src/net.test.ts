@@ -78,9 +78,9 @@ describe('download', () => {
     expect(lanes()).toEqual(['same-origin', 'omit', 'same-origin', 'omit'])
   })
 
-  it('takes a refusal as the answer, but asks a protected copy of the site again with credentials', async () => {
+  it('believes a refusal when it hears it twice, and asks a protected copy of the site again with credentials', async () => {
     network({ status: 404, steps: [] })
-    expect([(await run(download('/a.bin'))).status, asked.length]).toEqual([404, 1])
+    expect([(await run(download('/a.bin'))).status, asked.length]).toEqual([404, 2])
     asked.length = 0
     network({ status: 401, steps: [] }, { steps: [3] })
     expect([(await run(download('/picture.webp', { heavy: true }))).body.size, lanes()]).toEqual([3, ['omit', 'same-origin']])
