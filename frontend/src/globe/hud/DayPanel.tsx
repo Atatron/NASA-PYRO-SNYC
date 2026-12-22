@@ -101,7 +101,7 @@ function CriticalPeriod() {
       <p className="mt-1.5 leading-relaxed text-muted">{now
         ? <><span className="text-ink">{span(now.start, now.end)}</span>: {now.days} days in a row on which the harmonized index stayed above nine in ten days of the other years. Its highest day was {dayAndMonth(now.peakDate)} with {fmtNum(now.peak)}.</>
         : largest ? <>The largest one of {year} ran from {span(largest.start, largest.end)}, {largest.days} days.</> : <>{year} had none: no three days in a row were above nine in ten days of the other years.</>}</p>
-      <button type="button" className="link mt-2 py-1" onClick={open}>How the season of {year} went</button>
+      <button type="button" className="link tap mt-2 py-1" onClick={open}>How the season of {year} went</button>
     </section>
   )
 }

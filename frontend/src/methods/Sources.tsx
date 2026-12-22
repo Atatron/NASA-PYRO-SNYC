@@ -23,7 +23,7 @@ export function Sources() {
         <div key={s.what} className={`grid gap-x-8 gap-y-1 py-3.5 text-sm md:grid-cols-[14rem_minmax(0,1fr)_auto] ${i ? 'border-t border-line' : ''}`}>
           <dt className="font-bold">{s.what}</dt>
           <dd className="max-w-[64ch] leading-relaxed text-muted">{s.from}</dd>
-          <dd className="flex flex-wrap gap-x-5 gap-y-1 max-md:min-h-11 max-md:items-center md:justify-end">{s.links.map(([name, url]) => <a key={url} className="link max-md:py-2" href={url} target="_blank" rel="noreferrer">{name}</a>)}</dd>
+          <dd className="flex flex-wrap gap-x-5 gap-y-1 max-md:min-h-11 max-md:items-center md:justify-end">{s.links.map(([name, url]) => <a key={url} className="link tap" href={url} target="_blank" rel="noreferrer">{name}</a>)}</dd>
         </div>
       ))}
     </dl>

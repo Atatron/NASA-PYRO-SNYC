@@ -38,7 +38,7 @@ export function Records() {
       <Sheet open testid="record-list" title="Source records" actions={<>
         <label className="flex items-center gap-2 text-[13px] text-muted">{s.frameMode === 1 ? 'Day' : 'Last day'}<input type="date" className="field" aria-label="Last day shown" value={s.date} min={range?.[0]} max={range?.[1]} onChange={(e) => e.target.value && s.set({ date: e.target.value })} /></label>
         <Seg label="Days shown" value={s.frameMode} onChange={(v) => s.set({ frameMode: v as FrameMode })} options={[{ value: 1, label: '1 day' }, { value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
-        <label className="flex min-h-9 items-center gap-2 text-[13px]"><input type="checkbox" checked={every} onChange={(e) => setEvery(e.target.checked)} />Also records that the filters remove</label></>}>
+        <label className="flex min-h-9 items-center gap-2 text-[13px] pointer-coarse:min-h-11"><input type="checkbox" checked={every} onChange={(e) => setEvery(e.target.checked)} />Also records that the filters remove</label></>}>
         <Answer q={q} what="The records" height={480}>{(d) => <Table d={d} page={page} onPage={setPage} />}</Answer>
       </Sheet>
     </Page>

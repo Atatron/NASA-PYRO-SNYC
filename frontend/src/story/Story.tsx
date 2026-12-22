@@ -170,7 +170,7 @@ function Credits() {
     <footer className="mt-12 flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t border-white/20 pt-4 text-xs leading-relaxed text-ink/75">
       <span className="flex items-center gap-1.5"><Flame className="h-4 w-4" />Independent prototype made for the NASA Space Apps Challenge. Not an official NASA application.</span>
       <span>Detections: NASA FIRMS. Imagery: NASA GIBS and Black Marble. Spacecraft: NASA 3D Resources. Stars: Yale Bright Star Catalogue.</span>
-      <a className="link" href="https://github.com/Atatron/NASA-PYRO-SNYC">Source code on GitHub</a>
+      <a className="link tap" href="https://github.com/Atatron/NASA-PYRO-SNYC">Source code on GitHub</a>
     </footer>
   )
 }
