@@ -1,5 +1,5 @@
 // The controls around the globe: a frame on wide screens, a sheet from below on narrow ones.
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Region } from '../../api'
 import type { Stage } from '../../stage/engine'
 import { useApp } from '../../state'
@@ -18,9 +18,14 @@ import { YearStrip } from './YearStrip'
 interface Props { stage: Stage | null; regions: Region[] }
 
 export function Hud({ stage, regions }: Props) {
-  const wide = useWide()
+  const wide = useWide(), root = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!stage) return
+    stage.covers = () => [...(root.current?.querySelectorAll('.hud, [data-covers]') ?? [])].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })
+    return () => { stage.covers = () => [] }
+  }, [stage])
   return (
-    <main id="main" className="pointer-events-none fixed inset-0 z-10 h-dvh [&_.on]:pointer-events-auto" data-testid="hud">
+    <main id="main" ref={root} className="pointer-events-none fixed inset-0 z-10 h-dvh [&_.on]:pointer-events-auto" data-testid="hud">
       {wide ? <Frame stage={stage} regions={regions} /> : <Sheet stage={stage} regions={regions} />}
       <HoverTip />
     </main>
@@ -29,16 +34,16 @@ export function Hud({ stage, regions }: Props) {
 
 function Frame({ stage, regions }: Props) {
   const details = useApp((s) => s.detailsOpen), dock = useRef<HTMLDivElement>(null)
-  useInsets(stage, dock, { left: 316, right: details ? 400 : 288, top: 56 })
+  useInsets(stage, dock, { left: 316, right: details ? 412 : 288, top: 56 })
   return (
     <>
       <AreaPanel regions={regions} title="PyroSync globe" />
       <div className="absolute left-1/2 top-[72px] flex -translate-x-1/2 flex-col items-center gap-2"><div className="on"><CircleBar /></div><Status /></div>
-      <div className={cls('absolute right-6 top-[70px] flex flex-col gap-2.5', details ? 'w-[368px]' : 'w-[256px]')} style={{ bottom: 150 }}>
+      <div className={cls('absolute right-6 top-[70px] flex flex-col gap-2.5', details ? 'w-[380px]' : 'w-[256px]')} style={{ bottom: 150 }}>
         {details ? <DayDrawer /> : <><div className="hud on p-3.5"><ViewPanel /></div><div className="on"><Tools /></div></>}
       </div>
       <div className="on absolute bottom-[152px] left-6 w-[284px]"><FireCard stage={stage} /><CellCard stage={stage} /></div>
-      <div ref={dock} className={cls(DOCK, 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]')} data-testid="dock">
+      <div ref={dock} className={cls(DOCK, 'grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]')} data-covers data-testid="dock">
         <div className="flex flex-col items-start gap-2.5 self-center"><PlayDay stage={stage} /><WindowSeg /></div>
         <DayStrip stage={stage} />
         <YearStrip />

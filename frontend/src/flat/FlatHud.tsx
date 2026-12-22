@@ -29,12 +29,12 @@ export function FlatHud(p: Props) {
 
 function Frame({ chart, regions, bar }: Props) {
   const details = useApp((s) => s.detailsOpen), dock = useRef<HTMLDivElement>(null)
-  useInsets(chart, dock, { left: 316, right: details ? 400 : 288, top: 56 })
+  useInsets(chart, dock, { left: 316, right: details ? 412 : 288, top: 56 })
   return (
     <>
       <AreaPanel regions={regions} title="PyroSync flat map" />
       <div className="absolute left-1/2 top-[72px] flex -translate-x-1/2 flex-col items-center gap-2"><Instead />{bar}<div className="on"><CircleBar /></div><Status /></div>
-      <div className={cls('absolute right-6 top-[70px] flex flex-col gap-2.5', details ? 'w-[368px]' : 'w-[256px]')} style={{ bottom: 146 }}>
+      <div className={cls('absolute right-6 top-[70px] flex flex-col gap-2.5', details ? 'w-[380px]' : 'w-[256px]')} style={{ bottom: 146 }}>
         {details ? <DayDrawer /> : <><div className="hud on p-3.5"><GroundPanel /></div><div className="on"><Tools flat /></div></>}
       </div>
       {!details && <Zoom chart={chart} />}

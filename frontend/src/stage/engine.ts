@@ -13,7 +13,7 @@ import { createCraft } from './craft'
 import { earthMaterial } from './earth'
 import { createFires } from './fires'
 import { Imagery, type ImagerySource, type ImageryStatus } from './imagery'
-import { drawLabels, type CraftTag } from './labels'
+import { drawLabels, type Box, type CraftTag } from './labels'
 import { createLines, type Rings } from './lines'
 import { LOOK } from './look'
 import { fullScreenMesh } from './pass'
@@ -85,6 +85,8 @@ export class Stage implements ControlHost {
   private shade = { ...LIGHTS.sun }
   private lightMinute = NOON
   private insets = { left: 0, right: 0, top: 0, bottom: 0 }
+  /** Boxes of the panels in front of the globe [x, y, width, height]: no name is written below them. */
+  covers: () => Box[] = () => []
   private trip: { at: (t: number) => Pose; from: number; ms: number; done?: () => void } | null = null
   private passes: PassTable = {}
   private shown = new Set<Platform>(PLATFORMS)
@@ -119,7 +121,7 @@ export class Stage implements ControlHost {
     this.stars = createStars(this.cam)
     this.fires = createFires(this.cam)
     this.columns = createColumns(this.cam)
-    this.lines = { all: createLines(this.cam, [1, 1, 1, 0.2], 1), chosen: createLines(this.cam, [1, 1, 1, 0.7], 1.2), shape: createLines(this.cam, [1, 1, 1, 0.95], 1.8) }
+    this.lines = { all: createLines(this.cam, [1, 1, 1, 0.2], 1), nation: createLines(this.cam, [1, 1, 1, 0.7], 1.2), shape: createLines(this.cam, [1, 1, 1, 0.95], 1.8) }
     this.swaths = Object.fromEntries(PLATFORMS.map((p) => [p, createSwath(this.cam, linearRgb(SENSOR_DARK[p]))])) as Record<Platform, ReturnType<typeof createSwath>>
     this.crafts = Object.fromEntries(PLATFORMS.map((p) => [p, createCraft(this.cam, p)])) as Record<Platform, ReturnType<typeof createCraft>>
     PLATFORMS.forEach((p, i) => this.fires.uniforms.uSensor.value[i].set(...linearRgb(SENSOR_DARK[p])))
@@ -140,7 +142,7 @@ export class Stage implements ControlHost {
     put(this.stars.object, -4)
     for (const p of PLATFORMS) { put(this.swaths[p].object, 10); put(this.crafts[p].object, 60) }
     put(this.lines.all.object, 20)
-    put(this.lines.chosen.object, 21)
+    put(this.lines.nation.object, 21)
     put(this.lines.shape.object, 22)
     this.fires.layers.forEach((m, i) => put(m, 30 + i))
     put(this.columns.object, 40)
@@ -221,7 +223,7 @@ export class Stage implements ControlHost {
   pickColumn(index: number): void { if (this.columns.uniforms.uPicked.value !== index + 1) { this.columns.uniforms.uPicked.value = index + 1; this.invalidate() } }
   setColourBy(by: 'energy' | 'sensor'): void { this.fires.uniforms.uBySensor.value = by === 'sensor' ? 1 : 0; this.invalidate() }
   setPasses(passes: PassTable, shown: Iterable<Platform>): void { this.passes = passes; this.shown = new Set(shown); this.invalidate() }
-  setOutlines(all: Rings, chosen: Rings, shape: Rings): void { this.lines.all.set(all); this.lines.chosen.set(chosen); this.lines.shape.set(shape); this.invalidate() }
+  setOutlines(all: Rings, nation: Rings, shape: Rings): void { this.lines.all.set(all); this.lines.nation.set(nation); this.lines.shape.set(shape); this.invalidate() }
   setMarker(hit: FireHit | null): void { this.marker = hit; this.invalidate() }
   setLight(light: Light): void { this.light = light; if (this.calm) this.shade = { ...LIGHTS[light] }; this.invalidate() }
   setDay(date: string): void { this.day = date; this.invalidate() }
@@ -442,11 +444,12 @@ export class Stage implements ControlHost {
     f.uFresh.value = this.minute === null ? 0 : 1
     f.uSize.value = k * zoom * this.look.fireSize * clamp(this.lens.width / 900, 0.62, 1)
     f.uGain.value = this.look.fires * (0.8 + 0.5 * this.shade.bright)
-    for (const l of [this.lines.all, this.lines.chosen, this.lines.shape]) l.object.visible = this.look.lines > 0.01
-    this.lines.chosen.uniforms.uColor.value.w = 0.7 * this.look.lines
-    this.lines.shape.uniforms.uColor.value.w = 0.95 * this.look.lines
-    for (const l of [this.lines.all, this.lines.chosen, this.lines.shape]) l.uniforms.uWidth.value = Math.max(1, (l === this.lines.all ? 0.9 : l === this.lines.chosen ? 1.15 : 1.7) * k)
-    this.lines.all.uniforms.uColor.value.w = 0.24 * this.look.lines * clamp((this.pose.dist - 0.05) / 0.15, 0, 1) * clamp(2.4 - this.pose.dist, 0.4, 1)
+    const { all, nation, shape } = this.lines, part = shape.size > 0 // a part of the country is chosen: the national border steps back
+    for (const l of [all, nation, shape]) l.object.visible = l.size > 0 && this.look.lines > 0.01
+    nation.uniforms.uColor.value.w = (part ? 0.34 : 0.7) * this.look.lines
+    shape.uniforms.uColor.value.w = 0.95 * this.look.lines
+    for (const [l, px] of [[all, 0.9], [nation, part ? 0.9 : 1.15], [shape, 1.9]] as const) l.uniforms.uWidth.value = Math.max(1, px * k)
+    all.uniforms.uColor.value.w = 0.24 * this.look.lines * clamp((this.pose.dist - 0.05) / 0.15, 0, 1) * clamp(2.4 - this.pose.dist, 0.4, 1)
   }
 
   private drawCraft(v: View, sun: Vec3): CraftTag[] {
@@ -465,7 +468,7 @@ export class Stage implements ControlHost {
 
   private annotate(view: View, craft: CraftTag[]) {
     const m = this.marker, pixel = degreesPerPixel(this.pose, this.lens)
-    drawLabels(this.pen, { view, dist: this.shot ? 9 : this.pose.dist, dpr: this.dpr, places: this.look.places && !this.shot, bright: this.shade.bright > 0.6, craft,
+    drawLabels(this.pen, { view, dist: this.shot ? 9 : this.pose.dist, dpr: this.dpr, covers: this.covers(), places: this.look.places && !this.shot, bright: this.shade.bright > 0.6, craft,
       marker: m && { lon: m.lon, lat: m.lat, radius: ((m.scanKm / 2 / 6371) * DEG) / pixel + 5 } })
   }
 

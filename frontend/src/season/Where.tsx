@@ -1,12 +1,12 @@
 // Where fire comes back year after year, and where the last weeks were unusual, on one map.
 import { useMemo, useState } from 'react'
 import { useApi } from '../api'
-import { CellMap, Steps, cellCentre, cellKey, type MapCell } from '../atlas/CellMap'
+import { CellMap, Steps, cellCentre, cellKey } from '../atlas/CellMap'
 import { Answer, Sheet } from '../atlas/Sheet'
 import { nounOf, span } from '../atlas/words'
 import { Seg } from '../components/ui'
 import { visitPlace } from '../globe/actions'
-import { cellWindow, insQS, type AnomCell, type CellAnomaly, type InsSeries, type RecCell, type Recurrence } from '../insights'
+import { cellWindow, insQS, type CellAnomaly, type InsSeries, type Recurrence } from '../insights'
 import { BANDS } from '../record/rules'
 import { useApp } from '../state'
 import { BAND_COLOR, ramp } from '../theme'
@@ -51,14 +51,13 @@ function Chosen({ name, at, km, children }: { name: string; at: [number, number]
 
 interface MapProps<T> { d: T; pick: string | null; onPick: (key: string, name: string) => void }
 function Again({ d, pick, onPick }: MapProps<Recurrence>) {
-  const theme = useApp((s) => s.theme), r = ramp(), n = d.n_eligible_years, step = (years: number) => (years >= n ? r.length - 1 : Math.min(r.length - 2, Math.floor(((years - 1) / Math.max(1, n - 1)) * (r.length - 1)))) // the last step is only for places with fire in every year
-  const cells = useMemo(() => d.cells.map((c): RecCell & MapCell => ({ ...c, color: ramp()[step(c.fire_years)] })), [d, theme]) // eslint-disable-line react-hooks/exhaustive-deps
+  const r = ramp(), n = d.n_eligible_years, step = (years: number) => (years >= n ? r.length - 1 : Math.min(r.length - 2, Math.floor(((years - 1) / Math.max(1, n - 1)) * (r.length - 1)))) // the last step is only for places with fire in every year
   const edges = r.map((color, i) => { const own = Array.from({ length: n }, (_, k) => k + 1).filter((y) => step(y) === i); return { color, label: own.length ? (own[0] === own.at(-1) ? String(own[0]) : `${own[0]} to ${own.at(-1)}`) : '' } }).filter((e) => e.label)
-  return <><CellMap cells={cells} size={d.grid_size} picked={pick} testid="cell-map" label={`Years with fire per cell of ${d.grid_size}°`} tip={(c) => <>fire in {c.fire_years} of {n} years<br />{fmtNum(c.detections)} detections</>} onPick={(c, name) => onPick(cellKey(c), name)} />
+  return <><CellMap cells={d.cells} paint={(c) => ramp()[step(c.fire_years)]} size={d.grid_size} picked={pick} testid="cell-map" label={`Years with fire per cell of ${d.grid_size}°`} tip={(c) => <>fire in {c.fire_years} of {n} years<br />{fmtNum(c.detections)} detections</>} onPick={(c, name) => onPick(cellKey(c), name)} />
     <div className="mt-3"><Steps items={edges} unit={`Years with fire, of ${n}`} /></div></>
 }
 function Now({ d, pick, onPick }: MapProps<CellAnomaly>) {
-  const theme = useApp((s) => s.theme), cells = useMemo(() => [...d.cells].sort((x, y) => x.z - y.z).map((c): AnomCell & MapCell => ({ ...c, color: BAND_COLOR[c.band] })), [d, theme]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <><CellMap cells={cells} size={d.grid_size} picked={pick} testid="cell-map" label={`Cells of ${d.grid_size}° against the same days in earlier years`} tip={(c) => <>{fmtNum(c.value)} detections, usual {fmtNum(c.reference_median, 1)}<br />{c.band}</>} onPick={(c, name) => onPick(cellKey(c), name)} />
+  const cells = useMemo(() => [...d.cells].sort((x, y) => x.z - y.z), [d])
+  return <><CellMap cells={cells} paint={(c) => BAND_COLOR[c.band]} size={d.grid_size} picked={pick} testid="cell-map" label={`Cells of ${d.grid_size}° against the same days in earlier years`} tip={(c) => <>{fmtNum(c.value)} detections, usual {fmtNum(c.reference_median, 1)}<br />{c.band}</>} onPick={(c, name) => onPick(cellKey(c), name)} />
     <div className="mt-3"><Steps items={BANDS.map((b) => ({ color: BAND_COLOR[b], label: `${b}, ${fmtNum(d.cells.filter((c) => c.band === b).length)}` }))} unit="Places" /></div></>
 }

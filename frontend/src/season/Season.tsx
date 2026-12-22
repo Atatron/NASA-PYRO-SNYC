@@ -55,7 +55,7 @@ function Filled({ season }: { season: SeasonOf }) {
       {!past && <LastDays last={last} />}
       {crit && crit.periods.length > 0 ? (
         <Sheet beside title={criticalFinding(crit.weeks)} testid="critical"
-          lead={`${crit.periods.length} runs of at least three days in a row were above the ${share}th percentile. The brighter a run, the more detections a day.`}
+          lead={`${crit.periods.length} runs of at least three days in a row were above the ${share}th percentile. The stronger its colour, the more detections a day.`}
           actions={<Seg label="Percentile that counts as critical" value={share} onChange={(v) => { setShare(v); setChosen(null) }} options={[85, 90, 95].map((v) => ({ value: v, label: `${v}th` }))} />}
           aside={<LargestPeriods periods={crit.periods.slice(0, 5)} chosen={chosen} onChoose={choose} onShow={(p) => show(p.peakDate)} />}
           notes={<p>A run counts when every day is above the percentile of all days in all other complete years. The year itself never sets its own limit. A day without a record ends a run. The bars at the top say in how many complete years a week had at least one such day. This is a setting of the project, not a danger threshold validated by NASA.</p>}>

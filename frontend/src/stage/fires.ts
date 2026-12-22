@@ -38,9 +38,9 @@ void main() {
   float e = aObs.x < 0.5 ? 0.0 : clamp(((aObs.x - 1.0) / 254.0 - 0.2) / 0.555, 0.0, 1.0);
   float flash = uFresh * step(uLastDay, aObs.w) * exp(-max(age, 0.0) / 45.0);
   int sensor = int(mod(aObs.z, 8.0) + 0.5);
-  vec3 c = mix(heat(e), uSensor[sensor] * mix(1.0, 1.7, e), uBySensor);
+  vec3 c = mix(heat(e), uSensor[sensor] / uGain, uBySensor);
   c = mix(c, vec3(1.0, 0.8, 0.5) * 4.0, flash * 0.6);
-  float strength = seen > 1.5 ? 1.0 : uOutside;
+  float inside = step(1.5, seen), strength = mix(uOutside, 1.0, inside);
 
   // the real pixel: a rectangle on the ground
   vec3 east = normalize(vec3(-p.y, p.x, 0.0)), north = cross(p, east);
@@ -58,7 +58,7 @@ void main() {
   gl_Position = mix(round_, real, square);
   vSquare = square;
   float cover = strength * smoothstep(0.0, 0.12, slant(p)) * mix(mix(0.62, 1.0, smoothstep(0.0, 0.5, e)), 0.94, square);
-  vColor = vec4(c * uGain * cover * mix(1.0, 0.72, square), cover);
+  vColor = vec4(c * uGain * cover * mix(1.0, 0.72, square) * mix(0.45, 1.0, inside), cover); // fires around the chosen area keep their colour but not their glow
 }`
 
 const FRAGMENT = /* glsl */ `
@@ -66,11 +66,12 @@ precision highp float;
 in vec2 vAt;
 in vec4 vColor;
 flat in float vSquare;
-uniform float uPass; // 0: covers the ground below the points, 1: adds their light
+uniform float uPass, uBySensor; // pass 0: covers the ground below the points, 1: adds their light
 layout(location = 0) out vec4 outColor;
 void main() {
   float r = length(vAt), rim = smoothstep(1.0, 0.7, r), glow = exp(-2.6 * r * r) * rim;
   if (uPass < 0.5) { outColor = vec4(0.0, 0.0, 0.0, vColor.a * rim * (1.0 - vSquare)); return; }
+  if (uBySensor > 0.5) { float disc = smoothstep(1.0, 0.72, r) * (1.0 - vSquare); if (disc > 0.0) { outColor = vColor * disc; return; } } // flat, so that a satellite keeps its colour where many overlap
   vec2 q = abs(vAt);
   float edge = max(q.x, q.y), box = smoothstep(1.0, 0.95, edge) * mix(0.6, 1.0, smoothstep(0.78, 0.86, edge));
   // a point hides a quarter of the light below it: dense areas level off at four times one fire instead of burning out to white

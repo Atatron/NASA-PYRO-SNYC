@@ -8,7 +8,7 @@ import { Icon } from './ui'
 const ITEM = 'flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-hover active:bg-soft'
 
 /** `className` places the menu next to its button. */
-export function ExportMenu({ onClose, className = 'absolute right-0 top-11' }: { onClose: () => void; className?: string }) {
+export function ExportMenu({ onClose, className = 'absolute right-0 top-11 max-h-[calc(100dvh-5rem)]' }: { onClose: () => void; className?: string }) {
   const s = useApp(), ref = useRef<HTMLDivElement>(null)
   useEffect(() => { ref.current?.querySelector<HTMLElement>('a,button')?.focus() }, [])
   const close = () => { window.setTimeout(onClose, 0) } // the browser needs the link for a moment after the click
@@ -19,7 +19,7 @@ export function ExportMenu({ onClose, className = 'absolute right-0 top-11' }: {
   }
   const text = (name: string, what: string) => <span><b>{name}</b><span className="block text-xs leading-relaxed text-muted">{what}</span></span>
   return (
-    <div ref={ref} role="menu" aria-label="Export" onKeyDown={(e) => e.key === 'Escape' && onClose()} className={cls(className, 'z-[1300] max-h-[calc(100dvh-5rem)] w-[340px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border border-edge bg-panel py-1.5 text-[13px] text-ink')}>
+    <div ref={ref} role="menu" aria-label="Export" onKeyDown={(e) => e.key === 'Escape' && onClose()} className={cls(className, 'z-[1300] w-[340px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border border-edge bg-panel py-1.5 text-[13px] text-ink')}>
       {viewFiles(s).map((f) => f.href
         ? <a key={f.id} role="menuitem" className={ITEM} href={f.href} download data-testid={`export-${f.id}`} onClick={close}><Icon name="download" />{text(f.name, `${f.what}. ${f.format}`)}</a>
         : <div key={f.id} role="menuitem" aria-disabled="true" className={cls(ITEM, 'cursor-not-allowed text-muted hover:bg-transparent')}><Icon name="download" />{text(f.name, f.what)}</div>)}

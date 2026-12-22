@@ -1,7 +1,7 @@
 // The same test for every cell of the map: a scale that holds for a country need not hold for a district.
 import { useMemo, useState } from 'react'
 import { useApi } from '../api'
-import { CellMap, Steps, cellCentre, type MapCell } from '../atlas/CellMap'
+import { CellMap, Steps, cellCentre } from '../atlas/CellMap'
 import { Answer, Sheet } from '../atlas/Sheet'
 import { Seg } from '../components/ui'
 import type { FusionRegions } from '../fusion'
@@ -10,7 +10,6 @@ import { ratioColor, ratioSteps } from '../theme'
 import { fmtNum } from '../util'
 import { times } from './verdict'
 
-type Cell = MapCell & FusionRegions['cells'][number]
 const NAMES = ['under 0.67', '0.67 to 0.8', '0.8 to 1.25', '1.25 to 1.5', 'over 1.5']
 
 export function Cells({ packed, area }: { packed: FusionRegions; area: string }) {
@@ -27,12 +26,12 @@ export function Cells({ packed, area }: { packed: FusionRegions; area: string })
 }
 
 function Map({ d, size }: { d: FusionRegions; size: number }) {
-  const cells = useMemo<Cell[]>(() => d.cells.filter((c) => c.status !== 'too_few' && (c.ratio !== null || c.fusion > 0)).map((c) => ({ ...c, color: ratioColor(c.ratio ?? Infinity) })), [d])
+  const cells = useMemo(() => d.cells.filter((c) => c.status !== 'too_few' && (c.ratio !== null || c.fusion > 0)), [d])
   if (!cells.length) return <p className="text-sm text-muted">No cell of this size has 20 days with fire in the test period.</p>
   return (
     <>
       <div className="mb-4"><Steps unit="Estimate divided by Aqua" items={ratioSteps().map((color, i) => ({ color, label: NAMES[i] }))} /></div>
-      <CellMap cells={cells} size={size} label={`Estimate without Aqua divided by the count of Aqua in cells of ${size} degrees`} testid="test-map"
+      <CellMap cells={cells} paint={(c) => ratioColor(c.ratio ?? Infinity)} size={size} label={`Estimate without Aqua divided by the count of Aqua in cells of ${size} degrees`} testid="test-map"
         tip={(c) => { const [x, y] = cellCentre(c, size); return <>{c.ratio === null ? 'Aqua saw nothing here' : `${times(c.ratio)} what Aqua saw`}<br />Aqua {fmtNum(c.aqua)}, estimate {fmtNum(c.fusion)}<br />{fmtNum(c.active_days)} days with fire<br /><span className="text-muted">{Math.abs(y).toFixed(1)}° {y < 0 ? 'S' : 'N'}, {x.toFixed(1)}° E</span></> }} />
     </>
   )

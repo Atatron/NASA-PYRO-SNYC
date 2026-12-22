@@ -1,6 +1,6 @@
 // The chosen day in numbers: the value, what is usual for the date, and what each satellite reported.
 import { useEffect, useState } from 'react'
-import { DayTable } from '../components/DayDetails'
+import { DayTable } from '../components/DayTable'
 import { ErrorNote, Icon, Loading } from '../components/ui'
 import { useDaily } from '../hooks'
 import { loadDaily } from '../record/client'

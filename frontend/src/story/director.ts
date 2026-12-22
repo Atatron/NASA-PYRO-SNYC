@@ -65,6 +65,16 @@ export function dayClock(passes: Partial<Record<Platform, Pass[]>>): (share: num
   }
 }
 
+/** What the words of each chapter take from the bottom edge of an upright screen, in pixels. The picture gets the rest, and moves over while one chapter leaves and the next arrives. */
+export function wordsAt(s: number, heights: Partial<Record<ChapterId, number>>): number {
+  const keys: [number, number][] = []
+  for (const { id, screens } of CHAPTERS) {
+    const h = id === 'years' ? keys[keys.length - 1][1] : heights[id] ?? 0 // the record covers the picture, so the picture may as well stay
+    keys.push([START[id], h], [START[id] + Math.max(0, screens - 1), h])
+  }
+  return track(keys, s)
+}
+
 const DAWN = 1267 // 21:07 UTC: the sun stands on the horizon behind Timor
 const over = (lon: number, lat: number, dist: number, bearing = 0, pitch = 0): Pose => ({ lon, lat, dist, bearing, pitch })
 
@@ -77,7 +87,7 @@ function stops(portrait: boolean): [number, Pose][] {
   const near = p ? over(PLACE.lon, PLACE.lat, 0.0062, 0, 25) : over(PLACE.lon, PLACE.lat, 0.0042, 20, 35)
   const tilt = p ? over(113, -3.5, 1.15, 0, 42) : over(114, -4, 0.8, 0, 50)
   const turn = p ? over(115, -3.5, 1.1, 16, 46) : over(117, -4, 0.78, 18, 54)
-  const far = p ? over(118, -14, 4.6) : over(121, -24, 2.9)
+  const far = p ? over(118, -14, 5) : over(121, -24, 2.9)
   return [
     [0, hero], [S.day - 0.05, land], [S.count - 1, drift], [S.modis - 0.75, drift], [S.modis - 0.05, near], [S.scale - 0.85, { ...near, bearing: near.bearing - 6 }],
     [S.scale - 0.1, tilt], [S.years, turn], [S.terra - 0.45, turn], [S.terra - 0.449, far], [S.open + 0.5, { ...far, lon: far.lon + 6 }],
@@ -98,7 +108,7 @@ function poseAt(s: number, portrait: boolean): Pose {
 }
 
 /** Terra seen from the side, turning slowly; the text stands left of it, above it on upright screens. */
-const terra = (s: number, portrait: boolean): CraftShot => ({ platform: 'Terra', yaw: -146 + 16 * clamp01((s - START.terra + 0.5) / 2), pitch: 27, dist: portrait ? 3.1 : 1.95, size: 0.02 })
+const terra = (s: number, portrait: boolean): CraftShot => ({ platform: 'Terra', yaw: -146 + 16 * clamp01((s - START.terra + 0.5) / 2), pitch: 27, dist: portrait ? 3.7 : 1.95, size: 0.02 })
 const TERRA_MINUTE = 108 // 01:48 UTC, on its way over Sumatra in the morning light
 
 export function direct(s: number, portrait: boolean, clock: (share: number) => number): Frame {

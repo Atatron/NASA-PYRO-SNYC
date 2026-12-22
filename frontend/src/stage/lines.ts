@@ -51,9 +51,11 @@ export function createLines(camera: CameraUniforms, colour: [number, number, num
   const mesh = new Mesh(new InstancedBufferGeometry(), material)
   mesh.frustumCulled = false
   mesh.visible = false
+  let size = 0
   return {
     object: mesh,
     uniforms,
+    get size() { return size }, // number of segments
     set(rings: Rings) {
       mesh.geometry.dispose()
       const seg = segmentsOf(rings), g = new InstancedBufferGeometry()
@@ -63,7 +65,8 @@ export function createLines(camera: CameraUniforms, colour: [number, number, num
       g.instanceCount = seg.length / 4
       g.boundingSphere = EVERYWHERE
       mesh.geometry = g
-      mesh.visible = seg.length > 0
+      size = seg.length / 4
+      mesh.visible = size > 0
     },
     dispose() { mesh.geometry.dispose(); material.dispose() },
   }

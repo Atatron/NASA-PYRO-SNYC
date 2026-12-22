@@ -17,10 +17,12 @@ const CITIES: Place[] = [
 const ISLANDS = [{ name: 'SUMATRA', lon: 101.6, lat: -0.2 }, { name: 'BORNEO', lon: 114.2, lat: 0.9 }, { name: 'JAVA', lon: 109.6, lat: -7.2 }, { name: 'SULAWESI', lon: 120.6, lat: -2.4 }, { name: 'NEW GUINEA', lon: 138.8, lat: -4.8 }]
 
 export interface CraftTag { name: string; at: Vec3; colour: string; trail: Vec3[] } // trail: where it was, oldest first
+export type Box = [x: number, y: number, width: number, height: number]
 export interface LabelScene {
   view: View
   dist: number
   dpr: number
+  covers: Box[] // panels in front of the globe
   places: boolean
   bright: boolean // the ground is bright: names get a stronger shadow
   craft: CraftTag[]
@@ -34,7 +36,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, s: LabelScene): void {
   ctx.setTransform(s.dpr, 0, 0, s.dpr, 0, 0)
   ctx.clearRect(0, 0, width, height)
   ctx.lineJoin = 'round'
-  const taken: [number, number, number, number][] = []
+  const taken: Box[] = [...s.covers]
   const free = (x: number, y: number, w: number, h: number) => {
     if (x < 4 || y < 4 || x + w > width - 4 || y + h > height - 4 || taken.some((b) => x < b[0] + b[2] && x + w > b[0] && y < b[1] + b[3] && y + h > b[1])) return false
     taken.push([x - 4, y - 3, w + 8, h + 6])

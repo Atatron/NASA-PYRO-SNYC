@@ -1,5 +1,5 @@
 // Counts per grid cell as columns that stand on the ground. Height grows with the square root of the count.
-import { BoxGeometry, BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Vector2 } from 'three'
+import { BoxGeometry, BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NoBlending, Vector2 } from 'three'
 import { HEAT_GLSL } from './fires'
 import { EVERYWHERE, PROJECT_GLSL, layerMaterial, type CameraUniforms } from './space'
 
@@ -9,13 +9,13 @@ const VERTEX = /* glsl */ `${PROJECT_GLSL}${HEAT_GLSL}
 in vec3 position, normal;
 in vec3 cell; // west, south, value
 uniform vec2 uScale; // largest value, height of the largest column in Earth radii
-uniform float uCell, uGrow, uPicked;
+uniform float uCell, uPicked;
 out vec3 vColor;
 out float vFade;
 void main() {
   vec2 mid = cell.xy + uCell * 0.5;
   vec3 up = onSphere(mid), east = normalize(vec3(-up.y, up.x, 0.0)), north = cross(up, east);
-  float e = sqrt(clamp(cell.z / uScale.x, 0.0, 1.0)), h = max(0.02, e) * uScale.y * uGrow, half_ = radians(uCell) * 0.39;
+  float e = sqrt(clamp(cell.z / uScale.x, 0.0, 1.0)), h = max(0.02, e) * uScale.y, half_ = radians(uCell) * 0.39;
   vec3 p = up * (1.0 + h * (position.z + 0.5)) + east * position.x * 2.0 * half_ * cos(radians(mid.y)) + north * position.y * 2.0 * half_;
   vec3 n = east * normal.x + north * normal.y + up * normal.z;
   float light = 0.42 + 0.34 * max(0.0, dot(n, normalize(up + east * 0.9 + north * 0.5))) + 0.5 * max(0.0, normal.z);
@@ -29,11 +29,14 @@ precision highp float;
 in vec3 vColor;
 in float vFade;
 layout(location = 0) out vec4 outColor;
-void main() { outColor = vec4(vColor * vFade, 0.35 * vFade); }`
+void main() {
+  if (vFade < 0.5) discard; // behind the horizon
+  outColor = vec4(vColor, 0.3); // solid; a third of its light glows
+}`
 
 export function createColumns(camera: CameraUniforms) {
-  const uniforms = { uScale: { value: new Vector2(1, 0.03) }, uCell: { value: 0.25 }, uGrow: { value: 1 }, uPicked: { value: 0 } }
-  const material = layerMaterial(camera, { vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms, emits: true, depthTest: true, depthWrite: true })
+  const uniforms = { uScale: { value: new Vector2(1, 0.03) }, uCell: { value: 0.25 }, uPicked: { value: 0 } }
+  const material = layerMaterial(camera, { vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms, emits: true, depthTest: true, depthWrite: true, blending: NoBlending })
   const mesh = new Mesh(new InstancedBufferGeometry(), material), box = new BoxGeometry(1, 1, 1)
   mesh.frustumCulled = false
   mesh.visible = false

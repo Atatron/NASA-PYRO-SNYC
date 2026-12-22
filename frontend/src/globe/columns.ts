@@ -46,7 +46,7 @@ export function useColumns(stage: Surface | null, scene: Scene, version: number)
     stage.setColumns(cells.map((c) => ({ lon: c.ci * at - 180, lat: c.cj * at - 90, value: c.value })), at, max, heightAt(dist))
     stage.setLayer('columns')
     stage.pickColumn(-1)
-    useGlobe.getState().set({ hover: null, cell: null, columns: { max, size: at, name: SERIES_SHORT[series], unit: harmonized ? 'on the MODIS Aqua scale' : 'detections', status: fused?.status ?? null, source: fused?.source ?? null } })
+    useGlobe.getState().set({ hover: null, cell: null, columns: { max, size: at, name: harmonized ? 'Harmonized' : SERIES_SHORT[series], unit: harmonized ? 'on the MODIS Aqua scale' : 'detections', status: fused?.status ?? null, source: fused?.source ?? null } })
   }, [stage, scene.layer, version, series, size, fused, harmonized, dist, shape])
 }
 const heightAt = (dist: number) => Math.min(0.06, 0.065 * dist)

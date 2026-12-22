@@ -33,12 +33,12 @@ export function Views() {
 }
 
 export function PageFoot() {
-  const health = useApi<{ readonly?: boolean; demo_note?: string | null }>('/api/health').data
+  const health = useApi<{ readonly?: boolean }>('/api/health').data
   return (
     <footer className="mx-auto max-w-[1560px] px-4 pb-10 md:px-8 lg:px-12">
       <div className="max-w-[90ch] border-t border-line pt-4 text-[13px] leading-relaxed text-muted">
         <p>PyroSync is an independent prototype. It is not an official NASA application and not a warning service. Fire detections: NASA FIRMS.</p>
-        {health?.readonly && <p className="mt-1" data-testid="demo-bar">This online copy is read-only. {health.demo_note ?? ''} New data can be added on your own computer.</p>}
+        {health?.readonly && <p className="mt-1" data-testid="demo-bar">This online copy is read-only. To add data, run PyroSync on your own computer.</p>}
       </div>
     </footer>
   )

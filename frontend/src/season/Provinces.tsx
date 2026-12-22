@@ -35,7 +35,7 @@ export function Provinces({ manifest, series, year, asOf }: { manifest: Manifest
         <thead>
           <tr className="border-b border-edge text-left text-[13px] text-muted">
             <th scope="col" className="py-2 pr-3 font-normal"><Head by="name" label="Province" on={by} set={setBy} /></th>
-            <th scope="col" className="w-[38%] py-2 pr-6 font-normal max-md:w-[32%] max-md:pr-3">{rows[0]?.years[0]?.year} to {year}</th>
+            <th scope="col" className="w-[30%] py-2 pr-6 font-normal max-md:w-[32%] max-md:pr-3 xl:w-[38%]">{rows[0]?.years[0]?.year} to {year}</th>
             {HEADS.map((h) => <th key={h.by} scope="col" aria-sort={by === h.by ? 'descending' : undefined} className={cls('py-2 pl-3 text-right font-normal', h.className)}><Head by={h.by} label={h.label(year)} on={by} set={setBy} right /></th>)}
             <th scope="col" className="py-2 pl-3 text-right font-normal max-md:hidden">Rank</th>
           </tr>
@@ -63,7 +63,7 @@ function Row({ r, year }: { r: Province; year: number }) {
       <td className="num py-1.5 pl-3 text-right">{fmtNum(r.toDate)}</td>
       <td className={cls('num py-1.5 pl-3 text-right', first && 'font-bold')}>{fmtNum(r.times, r.times! < 10 ? 1 : 0)}×</td>
       <td className="num py-1.5 pl-3 text-right max-md:hidden">{fmtNum(r.density, r.density < 10 ? 1 : 0)}</td>
-      <td className={cls('num py-1.5 pl-3 text-right max-md:hidden', !first && 'text-muted')}>{first ? 'highest' : ordinal(r.place)} of {r.of}</td>
+      <td className={cls('num whitespace-nowrap py-1.5 pl-3 text-right max-md:hidden', !first && 'text-muted')}>{first ? 'highest' : ordinal(r.place)} of {r.of}</td>
     </tr>
   )
 }

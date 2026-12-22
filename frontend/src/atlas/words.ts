@@ -15,6 +15,14 @@ export function nounOf(series: string, metric: Metric): string {
 
 export const amount = (v: number, metric: Metric): string => fmtNum(v, metric === 'frp_max' || metric === 'frp_mean' ? 1 : 0)
 
+export const detections = (n: number): string => `${fmtNum(n)} detection${n === 1 ? '' : 's'}`
+
+/** The band of latitude a cell covers, from its southern edge: "6.75° to 7.00° S". A cell never crosses the equator. */
+export function latitudes(south: number, size: number): string {
+  const [near, far] = south < 0 ? [-south - size, -south] : [south, south + size]
+  return `${Math.abs(near).toFixed(2)}° to ${far.toFixed(2)}° ${south < 0 ? 'S' : 'N'}`
+}
+
 const day = (d: string) => `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`
 /** "4 to 8 October 2026", "28 September to 3 October 2026", "30 December 2015 to 2 January 2016". */
 export function span(a: string, b: string): string {

@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "./fonts.css";
 @custom-variant dark (&:where(.dark, .dark *));
+/* The opening: words beside the picture where there is room for both, below it otherwise (BESIDE in src/story/useWords.ts). */
+@custom-variant beside {
+  @media (width >= 64rem) { @slot; }
+  @media (orientation: landscape) and (40rem <= width < 64rem) { @slot; }
+}
+@custom-variant short (@media (height < 46rem));
 
 @theme {
   --font-sans: "B612", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -92,7 +98,7 @@
 .seg > button + button { border-left: 1px solid var(--c-line); }
 .seg > button:hover { color: var(--c-ink); background: var(--c-hover); }
 .seg > button[aria-pressed="true"] { background: var(--c-ink); color: var(--c-bg); }
-.seg > button:focus-visible { outline-offset: -3px; }
+.seg > button:focus-visible, [role="menuitem"]:focus-visible { outline-offset: -3px; }
 .seg > button[aria-pressed="true"]:focus-visible { outline-color: var(--c-bg); }
 .field { height: 2.25rem; border: 1px solid var(--c-edge); background: var(--c-panel); color: var(--c-ink); border-radius: var(--radius-md); padding: 0 .625rem; font-size: .8125rem; }
 .field:hover:not(:disabled) { border-color: var(--c-ink); }
@@ -130,6 +136,15 @@ textarea.field { height: auto; padding: .375rem .625rem; }
 /* Panels over the globe: dark in both themes, because what is behind them is always space */
 .hud { background: rgba(8, 10, 13, var(--hud, .86)); border: 1px solid rgba(242, 240, 236, .16); border-radius: var(--radius-lg); }
 }
+/* Words that lie on the picture bring their own shade, so they stay readable over clouds and fires, and it scrolls away with them.
+   The shade lies behind everything in the nearest stacking context: the pinned chapter, or the whole opening. */
+.words { position: relative; }
+.words::before {
+  content: ""; position: absolute; z-index: -1; inset: -7rem auto -7rem -2rem; width: calc(100vw + 2rem); pointer-events: none;
+  background: linear-gradient(to bottom, transparent, rgb(5 7 10 / .8) 7rem, rgb(5 7 10 / .9) 10rem, rgb(5 7 10 / .9) calc(100% - 7rem), transparent);
+}
+@media (width >= 64rem), (orientation: landscape) and (width >= 40rem) { .words::before { display: none; } }
+
 @media (pointer: coarse) {
   .btn, .field, .pick, .views > button { min-height: 2.75rem; }
   .seg > button { min-height: 2.625rem; }

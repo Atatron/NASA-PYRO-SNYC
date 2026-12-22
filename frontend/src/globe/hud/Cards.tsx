@@ -1,6 +1,7 @@
 // What the pointer found: a short tip while hovering, a card with everything the record says after a click.
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useApi, type Observations, type ObsRecord } from '../../api'
+import { detections, latitudes } from '../../atlas/words'
 import { Icon } from '../../components/ui'
 import { loadOutlines } from '../../record/client'
 import { ORBITS, PLATFORMS } from '../../record/orbit'
@@ -104,8 +105,8 @@ function CellBody({ pick, name, unit }: { pick: CellPick; name: string; unit: st
     <>
       <dl>
         <Row k={name}><b>{fmtNum(cell.value, cell.value < 10 ? 2 : 0)}</b> {unit}</Row>
-        {PLATFORMS.map((p, i) => <Row key={p} k={SENSOR_NAME[p]}>{fmtNum(cell.by[i])} detections</Row>)}
-        <Row k="Cell">{w.toFixed(2)}° to {(w + size).toFixed(2)}° E<br />{s.toFixed(2)}° to {(s + size).toFixed(2)}° N</Row>
+        {PLATFORMS.map((p, i) => <Row key={p} k={SENSOR_NAME[p]}>{detections(cell.by[i])}</Row>)}
+        <Row k="Cell">{w.toFixed(2)}° to {(w + size).toFixed(2)}° E<br />{latitudes(s, size)}</Row>
       </dl>
       <p className="mt-2 text-xs leading-snug text-muted">A cell with detections is not a burned area, and degree cells shrink away from the equator.</p>
     </>

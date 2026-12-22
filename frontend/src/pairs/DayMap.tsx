@@ -1,7 +1,7 @@
 // One day of a comparison on the map: what each sensor counted, where they met, and what the equation gives.
 import { useMemo, useState } from 'react'
 import { useApi } from '../api'
-import { CellMap, Steps, type MapCell } from '../atlas/CellMap'
+import { CellMap, Steps } from '../atlas/CellMap'
 import { Answer } from '../atlas/Sheet'
 import { Seg } from '../components/ui'
 import type { HMap, MapCell as Counted } from '../harmonization'
@@ -10,7 +10,6 @@ import { estRamp, ramp, rampBins, rampColor } from '../theme'
 import { fmtDate, fmtNum } from '../util'
 
 type Shown = 'viirs' | 'modis' | 'estimate'
-type Cell = MapCell & Counted
 const valueOf = (c: Counted, s: Shown) => (s === 'estimate' ? c.value_cal ?? 0 : c[s])
 
 export function DayMap({ query, days }: { query: string; days: [string, string] }) {
@@ -30,12 +29,12 @@ export function DayMap({ query, days }: { query: string; days: [string, string] 
 
 function OneDay({ d, shown }: { d: HMap; shown: Shown }) {
   const colours = shown === 'estimate' ? estRamp() : ramp(), top = useMemo(() => d.cells.reduce((m, c) => Math.max(m, valueOf(c, shown)), 0), [d, shown])
-  const cells = useMemo<Cell[]>(() => d.cells.filter((c) => valueOf(c, shown) > 0).map((c) => ({ ...c, color: rampColor(valueOf(c, shown), top, shown === 'estimate' ? estRamp() : ramp()) })), [d, shown, top]), t = d.totals, bins = rampBins(top)
+  const cells = useMemo(() => d.cells.filter((c) => valueOf(c, shown) > 0), [d, shown]), t = d.totals, bins = rampBins(top)
   return (
     <>
       <p className="mb-4 max-w-[76ch] text-sm leading-relaxed text-muted">{fmtDate(d.window.date)}: MODIS {fmtNum(t.modis)}, VIIRS {fmtNum(t.viirs)} detections. {t.pairs ? `${fmtNum(t.pairs)} cells were seen by both within the chosen time.` : 'The two were never close enough in time on this day.'} {shown === 'estimate' && 'The estimate is the equation applied to every VIIRS event.'}</p>
       {cells.length > 0 && <div className="mb-4"><Steps unit={shown === 'estimate' ? 'Estimated MODIS detections' : 'Detections'} items={[1, 3, 5, 7].map((i) => ({ color: colours[i], label: `from ${fmtNum(bins[i], bins[i] < 10 ? 1 : 0)}` }))} /></div>}
-      <CellMap cells={cells} size={d.model.grid_deg} label={`${shown === 'estimate' ? 'Estimate' : shown.toUpperCase()} on ${fmtDate(d.window.date)}`} testid="pair-day-map"
+      <CellMap cells={cells} paint={(c) => rampColor(valueOf(c, shown), top, colours)} size={d.model.grid_deg} label={`${shown === 'estimate' ? 'Estimate' : shown.toUpperCase()} on ${fmtDate(d.window.date)}`} testid="pair-day-map"
         tip={(c) => <>MODIS {fmtNum(c.modis)}<br />VIIRS {fmtNum(c.viirs)}<br />Estimate {c.value_cal === null ? 'n/a' : c.value_cal.toFixed(1)}{c.pairs > 0 && <><br />{fmtNum(c.pairs)} {c.pairs === 1 ? 'pair' : 'pairs'}{c.dt_median !== null && `, ${fmtNum(c.dt_median)} min apart`}</>}</>} />
     </>
   )

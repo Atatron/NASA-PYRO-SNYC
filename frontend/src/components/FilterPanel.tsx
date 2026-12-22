@@ -60,43 +60,76 @@ function counted(inv?: Inventory | null) {
   }
 }
 
-/** `className` places the panel next to its button. */
-export function FilterPanel({ inventory, onClose, className = 'absolute right-0 top-11' }: { inventory?: Inventory | null; onClose: () => void; className?: string }) {
-  const s = useApp(), ref = useRef<HTMLDivElement>(null), rows = counted(inventory), available = inventory?.available_platforms ?? [...PLATFORMS], changed = changedFilters(s, available)
-  useEffect(() => { ref.current?.querySelector<HTMLElement>('input')?.focus() }, [])
+type Counts = ReturnType<typeof counted>
+
+function Satellites({ rows, available, counts }: { rows: Counts; available: string[]; counts: boolean }) {
+  const s = useApp()
   return (
-    <div ref={ref} role="dialog" aria-label="Filters" onKeyDown={(e) => e.key === 'Escape' && onClose()} data-testid="filters"
-      className={cls(className, 'z-[1300] max-h-[calc(100dvh-5rem)] w-[340px] max-w-[calc(100vw-1.5rem)] space-y-3.5 overflow-y-auto border border-edge bg-panel p-4 text-[13px] text-ink')}>
-      <fieldset>
-        <legend className="mb-1 flex w-full items-baseline justify-between font-bold">Satellites{inventory && <span className="text-xs font-normal text-muted">records in the archive</span>}</legend>
-        {PLATFORMS.map((p) => (
-          <Row key={p} on={s.platforms.includes(p)} off={!available.includes(p)} rows={available.includes(p) ? rows.satellite(p) : undefined} onChange={() => s.set({ platforms: toggled(s.platforms, p) })}>
-            <span className="h-3 w-3" style={{ background: SERIES_COLOR[p] }} aria-hidden />{SENSOR_NAME[p]}{!available.includes(p) && ', no data imported'}
-          </Row>
-        ))}
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">More satellites find more detections, also when no more land burns.</p>
-      </fieldset>
+    <fieldset>
+      <legend className="mb-1 flex w-full items-baseline justify-between font-bold">Satellites{counts && <span className="text-xs font-normal text-muted">records in the archive</span>}</legend>
+      {PLATFORMS.map((p) => (
+        <Row key={p} on={s.platforms.includes(p)} off={!available.includes(p)} rows={available.includes(p) ? rows.satellite(p) : undefined} onChange={() => s.set({ platforms: toggled(s.platforms, p) })}>
+          <span className="h-3 w-3" style={{ background: SERIES_COLOR[p] }} aria-hidden />{SENSOR_NAME[p]}{!available.includes(p) && ', no data imported'}
+        </Row>
+      ))}
+      <p className="mt-1.5 text-xs leading-relaxed text-muted">More satellites find more detections, also when no more land burns.</p>
+    </fieldset>
+  )
+}
+
+function PassesAndCells() {
+  const s = useApp()
+  const size = (v: string) => s.set(v === 'auto' ? { gridMode: 'auto', grid: USUAL.grid } : { gridMode: 'manual', grid: Number(v) })
+  return (
+    <>
+      <Group title="Passes">
+        <div className="flex gap-6">{[['D', 'By day'], ['N', 'By night']].map(([v, name]) => <Row key={v} on={s.daynight.includes(v)} onChange={() => s.set({ daynight: toggled(s.daynight, v) })}>{name}</Row>)}</div>
+      </Group>
+      <Group title="Grid cells" note="The size also sets how occupied cells are counted. Left to the zoom, the counts use 0.1°.">
+        <select className="field w-full" aria-label="Size of the grid cells" value={s.gridMode === 'auto' ? 'auto' : s.grid} onChange={(e) => size(e.target.value)}>
+          <option value="auto">Size follows the zoom</option>{CELLS.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+        </select>
+      </Group>
+    </>
+  )
+}
+
+function Quality({ rows }: { rows: Counts }) {
+  const s = useApp()
+  const least = (v: string) => s.set({ modisMinConf: Math.max(0, Math.min(100, Math.round(Number(v) || 0))) })
+  return (
+    <>
       <Group title="Confidence" note="The two sensors rate it differently, so equal settings do not make them equal.">
         <label className="flex min-h-9 items-center justify-between gap-3">MODIS, 0 to 100, from
-          <input type="number" min={0} max={100} className="field num w-[4.5rem]" value={s.modisMinConf} onChange={(e) => s.set({ modisMinConf: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} />
+          <input type="number" min={0} max={100} className="field num w-[4.5rem]" value={s.modisMinConf} onChange={(e) => least(e.target.value)} />
         </label>
         {['low', 'nominal', 'high'].map((c) => <Row key={c} on={s.viirsConf.includes(c)} rows={rows.viirs(c)} onChange={() => s.set({ viirsConf: toggled(s.viirsConf, c) })}>VIIRS, {c}</Row>)}
       </Group>
       <Group title="Kind of heat source" note="Near-real-time records carry no kind yet. VIIRS files of versions 1 and 2 label some industrial heat as vegetation fire.">
         {KINDS.map(([v, name]) => <Row key={v} on={s.types.includes(v)} rows={rows.kind(v)} onChange={() => s.set({ types: toggled(s.types, v) })}>{name}</Row>)}
       </Group>
-      <Group title="Passes">
-        <div className="flex gap-6">{[['D', 'By day'], ['N', 'By night']].map(([v, name]) => <Row key={v} on={s.daynight.includes(v)} onChange={() => s.set({ daynight: toggled(s.daynight, v) })}>{name}</Row>)}</div>
-      </Group>
-      <Group title="Grid cells" note="The size also sets how occupied cells are counted. Left to the zoom, the counts use 0.1°.">
-        <select className="field w-full" aria-label="Size of the grid cells" value={s.gridMode === 'auto' ? 'auto' : s.grid}
-          onChange={(e) => s.set(e.target.value === 'auto' ? { gridMode: 'auto', grid: USUAL.grid } : { gridMode: 'manual', grid: Number(e.target.value) })}>
-          <option value="auto">Size follows the zoom</option>{CELLS.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
-        </select>
-      </Group>
-      <div className="border-t border-line pt-3" data-testid="filters-applied"><p className="leading-relaxed" aria-live="polite">{leftOut(s)}</p></div>
-      <div className="flex justify-between gap-2">
-        <button type="button" className="btn" disabled={changed === 0} data-testid="filters-reset" onClick={() => s.set({ ...USUAL, viirsConf: [...USUAL.viirsConf], types: [...USUAL.types], daynight: [...USUAL.daynight], platforms: [...available] })}>Usual settings</button>
+    </>
+  )
+}
+
+/** On phones the panel takes the screen between the header and the navigation, and its buttons stay in reach. */
+const PHONE = 'max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:top-14 max-md:max-h-none max-md:w-auto max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:pb-0'
+
+/** `className` places the panel next to its button. Two columns where there is room, so that every choice is in sight at once. */
+export function FilterPanel({ inventory, onClose, className = 'absolute right-0 top-11 max-h-[calc(100dvh-5rem)]' }: { inventory?: Inventory | null; onClose: () => void; className?: string }) {
+  const s = useApp(), ref = useRef<HTMLDivElement>(null), rows = counted(inventory), available = inventory?.available_platforms ?? [...PLATFORMS], changed = changedFilters(s, available)
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('input')?.focus() }, [])
+  const reset = () => s.set({ ...USUAL, viirsConf: [...USUAL.viirsConf], types: [...USUAL.types], daynight: [...USUAL.daynight], platforms: [...available] })
+  return (
+    <div ref={ref} role="dialog" aria-label="Filters" onKeyDown={(e) => e.key === 'Escape' && onClose()} data-testid="filters"
+      className={cls(className, PHONE, 'z-[1300] w-[340px] max-w-[calc(100vw-1.5rem)] space-y-3.5 overflow-y-auto rounded-lg border border-edge bg-panel p-4 text-[13px] text-ink min-[1240px]:w-[680px]')}>
+      <div className="grid gap-3.5 min-[1240px]:grid-cols-2 min-[1240px]:gap-x-8">
+        <div className="space-y-3.5"><Satellites rows={rows} available={available} counts={!!inventory} /><PassesAndCells /></div>
+        <div className="space-y-3.5 min-[1240px]:[&>:first-child]:border-t-0 min-[1240px]:[&>:first-child]:pt-0"><Quality rows={rows} /></div>
+      </div>
+      <p className="border-t border-line pt-3 leading-relaxed" aria-live="polite" data-testid="filters-applied">{leftOut(s)}</p>
+      <div className="flex justify-between gap-2 max-md:sticky max-md:bottom-0 max-md:-mx-4 max-md:border-t max-md:border-edge max-md:bg-panel max-md:px-4 max-md:py-3">
+        <button type="button" className="btn" disabled={changed === 0} data-testid="filters-reset" onClick={reset}>Usual settings</button>
         <button type="button" className="btn" onClick={onClose}>Close</button>
       </div>
     </div>

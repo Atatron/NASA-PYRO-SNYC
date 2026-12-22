@@ -40,9 +40,10 @@ function Row({ r, most, high, at }: { r: TraceRow; most: number; high: number; a
 function Bar({ share, color, text, line }: { share: number; color: string; text: string; line?: number | null }) {
   return (
     <span role="cell" className="relative flex h-6 items-center gap-2.5 md:h-14">
-      <span aria-hidden className="h-4 shrink-0" style={{ width: `${share * ROOM}%`, minWidth: share > 0 ? 2 : 0, background: color }} />
-      <span className="num text-sm">{text}</span>
-      {line != null && <span aria-hidden className="absolute inset-y-0 hidden border-l-2 border-dotted border-[var(--c-flag)] md:block" style={{ left: `${line}%` }} />}
+      {line != null && <span aria-hidden className="absolute inset-y-0 hidden border-l-2 border-dotted border-ink md:block" style={{ left: `${line}%` }} />}
+      <span aria-hidden className="relative h-4 shrink-0" style={{ width: `${share * ROOM}%`, minWidth: share > 0 ? 2 : 0, background: color }} />
+      {line != null && share * ROOM > line && <span aria-hidden className="absolute hidden h-4 border-l-2 border-dotted border-bg md:block" style={{ left: `${line}%` }} />}
+      <span className="num relative text-sm">{text}</span>
     </span>
   )
 }

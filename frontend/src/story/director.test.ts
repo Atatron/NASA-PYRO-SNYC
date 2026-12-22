@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Pass } from '../record/orbit'
-import { CHAPTERS, START, STORY_SCENE, chapterAt, dayClock, direct, restOf, sceneAt, track } from './director'
+import { CHAPTERS, START, STORY_SCENE, chapterAt, dayClock, direct, restOf, sceneAt, track, wordsAt } from './director'
 
 const pass = (t: number): Pass => ({ t, lon: 110, ascending: true })
 const clock = dayClock({ Terra: [pass(108)], N20: [pass(411), pass(513)] })
@@ -53,6 +53,22 @@ describe('opening', () => {
       }
       last = f
     }
+  })
+
+  it('leaves the picture the part of an upright screen that the words of each chapter do not need', () => {
+    const heights = { day: 480, count: 200, modis: 180, viirs: 190, scale: 600, terra: 300, open: 260 }
+    expect(wordsAt(0, heights)).toBe(0)
+    expect(wordsAt(restOf('day'), heights)).toBe(480)
+    expect(wordsAt(restOf('scale'), heights)).toBe(600)
+    expect(wordsAt(START.open + 3, heights)).toBe(260)
+    const between = wordsAt(START.count - 0.5, heights)
+    expect(between).toBeGreaterThan(200)
+    expect(between).toBeLessThan(480)
+    for (let s = 0, last = 0; s < START.open + 1; s += 0.01) { const h = wordsAt(s, heights); expect(Math.abs(h - last)).toBeLessThan(12); last = h } // no jumps
+  })
+
+  it('does not move the picture for a chapter whose words are not measured yet', () => {
+    expect(wordsAt(restOf('scale'), {})).toBe(0)
   })
 
   it('names the chapter whose text is on screen', () => {

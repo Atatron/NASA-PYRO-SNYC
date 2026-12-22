@@ -47,7 +47,7 @@ export interface Week { iso_year: number; iso_week: number; start: string; days_
 export interface Weeks extends Envelope { weeks: Week[]; iso_note: string; series_label: string }
 export interface Compare extends Envelope { year: number; reference_year: number; months: { month: number; matched_days: number; value: number; ref_value: number; difference: number; ratio: number | null }[]; totals: { value: number; ref_value: number; matched_days: number; ratio: number | null }; notes: string[] }
 export interface Period { start: string; end: string; duration_days: number; values: number[]; thresholds: number[]; peak: number; peak_date: string; total: number; coverage_notes: string[]; series: string; series_label: string; metric: string; unit: string; threshold_label: string; reason: string; label: string }
-export interface Elevated extends Envelope { rule: { min_consecutive_days: number; min_activity: number; threshold: Record<string, unknown> & { label?: string; description?: string; value?: number }; missing_days: string; status: string }; unavailable: string | null; periods: Period[]; unknown_coverage_days: number; disclaimer: string; series_label: string }
+export interface Elevated extends Envelope { rule: { min_consecutive_days: number; min_activity: number; threshold: { mode: 'fixed' | 'range_percentile' | 'baseline'; value?: number; percentile?: number; config?: { upper_percentile: number } }; missing_days: string; status: string }; unavailable: string | null; periods: Period[]; unknown_coverage_days: number; disclaimer: string; series_label: string }
 
 // ---- fetch with cache + cancellation ----
 const cache = new Map<string, unknown>()

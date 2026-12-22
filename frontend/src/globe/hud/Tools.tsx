@@ -20,7 +20,7 @@ export function Tools({ up = false, flat = false }: { up?: boolean; flat?: boole
     return () => document.removeEventListener('pointerdown', h)
   }, [])
   const full = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen?.().catch(() => { /* not allowed here: the globe already fills the window */ }) }
-  const at = up ? 'fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-w-none w-auto' : 'absolute right-[calc(100%+0.75rem)] top-0'
+  const at = up ? 'fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] max-h-[calc(100dvh-9rem)] max-w-none w-auto' : 'fixed right-[292px] top-[70px] max-h-[calc(100dvh-86px)]'
   const b = 'btn justify-start bg-[rgba(8,10,13,.86)]'
   return (
     <div ref={wrap} className="relative grid grid-cols-2 gap-1.5" data-testid="globe-tools">

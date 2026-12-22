@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nounOf, periodSays, span } from './words'
+import { detections, latitudes, nounOf, periodSays, span } from './words'
 
 describe('span', () => {
   it('writes two dates without repeating what they share', () => {
@@ -17,4 +17,16 @@ it('periodSays gives length, dates, threshold and peak', () => {
 it('nounOf never calls cells of several sensors detections', () => {
   expect(nounOf('UNION', 'cells')).toBe('cells with fire')
   expect(nounOf('VIIRS_N20', 'detections')).toBe('NOAA-20 detections')
+})
+
+describe('words for a cell', () => {
+  it('counts one detection in the singular', () => {
+    expect([0, 1, 2, 1234].map(detections)).toEqual(['0 detections', '1 detection', '2 detections', '1,234 detections'])
+  })
+  it('names the hemisphere of a band of latitude instead of a sign', () => {
+    expect(latitudes(-7, 0.25)).toBe('6.75° to 7.00° S')
+    expect(latitudes(0.5, 0.25)).toBe('0.50° to 0.75° N')
+    expect(latitudes(-0.25, 0.25)).toBe('0.00° to 0.25° S')
+    expect(latitudes(0, 0.25)).toBe('0.00° to 0.25° N')
+  })
 })

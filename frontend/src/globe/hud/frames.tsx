@@ -1,12 +1,12 @@
 // What the controls of the globe and of the flat map share: the frame on wide screens and the sheet on narrow ones.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { DayDetails } from '../../components/DayDetails'
 import { Icon } from '../../components/ui'
 import { useApp } from '../../state'
 import { cls } from '../../util'
 import type { Region } from '../../api'
 import { useGlobe } from '../store'
 import type { Surface } from '../surface'
+import { DayPanel } from './DayPanel'
 import { Place } from './Place'
 import { Harmonized, Satellites } from './Satellites'
 
@@ -44,13 +44,13 @@ export function Status() {
 export function DayDrawer({ over = false }: { over?: boolean }) {
   const close = () => useApp.getState().set({ detailsOpen: false })
   if (over) return (
-    <div className="on fixed inset-0 z-[1100] overflow-y-auto bg-panel p-4 pb-24" role="dialog" aria-label="Day table" data-testid="details-drawer">
-      <button type="button" className="btn float-right" onClick={close}><Icon name="close" />Close</button><DayDetails /></div>
+    <div className="on fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] top-14 overflow-y-auto bg-panel p-4 md:bottom-0" role="dialog" aria-label="Day table" data-testid="details-drawer">
+      <button type="button" className="btn float-right" onClick={close}><Icon name="close" />Close</button><DayPanel /></div>
   )
   return (
     <aside aria-label="Day table" className="hud on min-h-0 overflow-y-auto p-4" data-testid="details-drawer">
       <button type="button" className="btn float-right -mr-1 -mt-1 h-8 px-2" onClick={close} aria-label="Close the day table"><Icon name="close" /></button>
-      <DayDetails />
+      <DayPanel />
     </aside>
   )
 }
@@ -79,7 +79,7 @@ export function TabSheet({ surface, tabs, start, cards }: { surface: Surface | n
   return (
     <div className="on absolute inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:bottom-0">
       {cards}
-      <div ref={sheet} className="border-t border-white/15 bg-[rgb(5_7_10/var(--hud,.92))]" data-testid="sheet">
+      <div ref={sheet} className="border-t border-white/15 bg-[rgb(5_7_10/var(--hud,.92))]" data-covers data-testid="sheet">
         <div className="flex items-stretch border-b border-white/10" role="tablist" aria-label="Controls">
           {tabs.map((t) => <button key={t.id} type="button" role="tab" id={`sheet-${t.id}`} aria-selected={open && tab === t.id} aria-controls="sheet-body" data-testid={`sheet-${t.id}`}
             className={cls('relative h-11 flex-1 text-[13px] active:bg-white/10', open && tab === t.id ? 'text-ink after:absolute after:inset-x-4 after:bottom-0 after:h-[2px] after:bg-ink' : 'text-muted')} onClick={() => pick(t.id)}>{t.label}</button>)}

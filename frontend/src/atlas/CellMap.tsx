@@ -8,11 +8,12 @@ import { chart, isDark } from '../theme'
 import { useApp } from '../state'
 import { Tip } from './Tip'
 
-export interface MapCell { ci: number; cj: number; color: string }
-interface Props<T extends MapCell> { cells: T[]; size: number; label: string; tip: (c: T) => ReactNode; onPick?: (c: T, place: string) => void; picked?: string | null; testid?: string }
+export interface MapCell { ci: number; cj: number }
+/** `paint` is asked while drawing: a colour kept in a cell would survive a change of the theme. */
+interface Props<T extends MapCell> { cells: T[]; paint: (c: T) => string; size: number; label: string; tip: (c: T) => ReactNode; onPick?: (c: T, place: string) => void; picked?: string | null; testid?: string }
 
-export const cellKey = (c: Pick<MapCell, 'ci' | 'cj'>) => `${c.ci}_${c.cj}`
-export const cellCentre = (c: Pick<MapCell, 'ci' | 'cj'>, size: number): [number, number] => [(c.ci + 0.5) * size - 180, (c.cj + 0.5) * size - 90]
+export const cellKey = (c: MapCell) => `${c.ci}_${c.cj}`
+export const cellCentre = (c: MapCell, size: number): [number, number] => [(c.ci + 0.5) * size - 180, (c.cj + 0.5) * size - 90]
 const cut = (v: number) => Math.round(v * 1e6) / 1e6 // 101.625 / 0.1 must not fall into the cell below
 
 /** Length of the scale bar: the longest round distance that stays below the given width. */
@@ -43,7 +44,7 @@ export function useMapArea(): { shape: AreaShape | null; outlines: Outline[]; er
   return got.aoi === aoi ? got : { shape: null, outlines: [], error: null }
 }
 
-export function CellMap<T extends MapCell>({ cells, size, label, tip, onPick, picked, testid }: Props<T>) {
+export function CellMap<T extends MapCell>({ cells, paint, size, label, tip, onPick, picked, testid }: Props<T>) {
   const { shape, outlines, error } = useMapArea(), theme = useApp((s) => s.theme), scroller = useRef<HTMLDivElement>(null), [room, setRoom] = useState(0), [over, setOver] = useState<{ cell: T; x: number; y: number } | null>(null)
   useEffect(() => { const el = scroller.current; if (!el) return; const o = new ResizeObserver(() => setRoom(el.clientWidth)); setRoom(el.clientWidth); o.observe(el); return () => o.disconnect() }, [])
   const wide = shape ? (shape.bbox[2] - shape.bbox[0]) / (shape.bbox[3] - shape.bbox[1]) : 1
@@ -63,7 +64,7 @@ export function CellMap<T extends MapCell>({ cells, size, label, tip, onPick, pi
     ctx.fillStyle = dark ? '#1a1f25' : '#ffffff'
     ctx.fill()
     const w = Math.max(1, size * f.kx - (size * f.kx > 5 ? 0.6 : 0)), h = Math.max(1, size * f.k - (size * f.k > 5 ? 0.6 : 0))
-    for (const cell of cells) { const [x, y] = cellCentre(cell, size); ctx.fillStyle = cell.color; ctx.fillRect(X(x - size / 2), Y(y + size / 2), w, h) }
+    for (const cell of cells) { const [x, y] = cellCentre(cell, size); ctx.fillStyle = paint(cell); ctx.fillRect(X(x - size / 2), Y(y + size / 2), w, h) }
     ctx.lineWidth = 0.8
     ctx.strokeStyle = dark ? 'rgba(242,240,236,.32)' : 'rgba(11,13,16,.38)'
     for (const o of land) { trace(o.rings); ctx.stroke() }
