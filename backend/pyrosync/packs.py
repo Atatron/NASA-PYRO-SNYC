@@ -1,0 +1,271 @@
+"""Static record packs (added in 2.0): the imported archive as small binary files a browser can read without the API.
+
+    python -m pyrosync.cli packs --out ../frontend/public/record
+
+Why: the hosted demo needs about 20 s to load its database after a cold start. The globe, the opening and the calendar
+matrix read these files instead, so they appear at once. The packs hold the same rows and the same numbers as the API:
+daily totals and fused values are produced by `query` and `fusion`, never recomputed with other rules.
+
+Files (all little-endian):
+
+* manifest.json            dataset revision, date range, regions, month index, encodings;
+* months/YYYY-MM.bin       every detection of the month. `PYR2`, u8 ndays, then ndays x (u32 rows, u32 bytes), then one
+                           gzip block per day with the columns of `DETECTION_COLUMNS`;
+* daily/<region>.bin       gzip: u16 detections[5 platforms][days], u8 known-platform bitmask[days], f32 fused[days];
+* pulse.bin                gzip: MODIS detections per 0.1 degree cell and month (sparse), for the record time-lapse;
+* regions.json             simplified outlines for drawing only (statistics use the full-resolution boundaries).
+
+Coordinates are stored in steps of 1/1300 degree of longitude and 1/3400 degree of latitude (about 85 m x 33 m, well inside
+one 375 m pixel). The steps divide every 0.01 degree cell evenly and values are rounded down, so a detection stays in the
+same grid cell as in the API at every grid size. FRP is stored on a 256-step log scale (4.6 % steps).
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import shutil
+import struct
+from datetime import date, timedelta
+from pathlib import Path
+
+import numpy as np
+import shapely
+
+from . import aoi as A
+from . import fusion
+from . import query as Q
+from .config import APP_VERSION
+from .db import cursor, get_revision
+
+FORMAT_VERSION = 1
+MAGIC = b"PYR2"
+PLATFORMS = ["Terra", "Aqua", "SNPP", "N20", "N21"]
+BOX = (94.0, -12.0, 142.0, 7.0)  # west, south, east, north: the extent of the FIRMS request
+LON_PER_DEG, LAT_PER_DEG = 1300, 3400  # storage steps per degree: 13 and 34 per 0.01 degree cell
+FRP_MIN, FRP_MAX = 0.1, 10_000.0
+TYPE_UNKNOWN = 4
+GROUPS = ["indonesia", "sumatra", "kalimantan"]
+PULSE_STEP = 0.1
+OUTLINE_TOLERANCE = 0.012
+OUTLINE_MIN_AREA = 0.0012  # square degrees: smaller islands are dropped from the drawn outline only
+
+# name, dtype, delta-coded. Delta coding (difference to the previous row, wrapping) makes sorted columns compress well.
+DETECTION_COLUMNS = [("lon", "<u2", False), ("lat", "<u2", True), ("minute", "<u2", True), ("frp", "u1", False),
+                     ("conf", "u1", False), ("flags", "u1", False), ("groups", "u1", False), ("province", "u1", False)]
+
+
+def quantize(e5: np.ndarray, origin: float, per_degree: int) -> np.ndarray:
+    """Integer 1e-5 degree coordinates to storage steps, rounding down so that no detection changes its grid cell."""
+    steps = (e5.astype("<i8") - round(origin * 100_000)) * per_degree // 100_000
+    if len(steps) and (steps.min() < 0 or steps.max() > 65535):
+        raise ValueError("a detection lies outside the packed area")
+    return steps.astype("<u2")
+
+
+def quantize_frp(frp: np.ndarray) -> np.ndarray:
+    """0 means no radiative power reported; 1..255 is a log scale from 0.1 MW to 10,000 MW."""
+    safe = np.clip(frp, FRP_MIN, FRP_MAX)
+    step = np.log(safe / FRP_MIN) / np.log(FRP_MAX / FRP_MIN)
+    return np.where(frp > 0, 1 + np.round(step * 254), 0).astype("u1")
+
+
+def encode_block(columns: dict[str, np.ndarray]) -> bytes:
+    """One day of detections: optional delta coding, then high and low bytes stored apart, then gzip."""
+    parts: list[bytes] = []
+    for name, dtype, delta in DETECTION_COLUMNS:
+        col = columns[name].astype(dtype)
+        if delta and len(col):
+            col = np.diff(col, prepend=col.dtype.type(0)).astype(dtype)
+        if col.itemsize == 2:
+            pairs = col.view("u1").reshape(-1, 2)
+            parts += [pairs[:, 0].tobytes(), pairs[:, 1].tobytes()]
+        else:
+            parts.append(col.tobytes())
+    return gzip.compress(b"".join(parts), 9, mtime=0)
+
+
+def decode_block(blob: bytes, n: int) -> dict[str, np.ndarray]:
+    """Inverse of `encode_block`; the browser does the same in `frontend/src/record/decode.ts`."""
+    raw = np.frombuffer(gzip.decompress(blob), "u1")
+    out: dict[str, np.ndarray] = {}
+    at = 0
+    for name, dtype, delta in DETECTION_COLUMNS:
+        if np.dtype(dtype).itemsize == 2:
+            col = raw[at:at + n].astype("<u2") | (raw[at + n:at + 2 * n].astype("<u2") << 8)
+            at += 2 * n
+        else:
+            col = raw[at:at + n].copy()
+            at += n
+        out[name] = np.cumsum(col, dtype=col.dtype) if delta else col
+    return out
+
+
+def _month_starts(first: date, last: date) -> list[date]:
+    out = [first.replace(day=1)]
+    while (nxt := (out[-1] + timedelta(days=32)).replace(day=1)) <= last:
+        out.append(nxt)
+    return out
+
+
+def _region_index() -> tuple[list[tuple[str, shapely.Geometry]], list[tuple[str, shapely.Geometry]]]:
+    regs = A.regions()
+    provinces = sorted(r for r in regs if regs[r]["properties"]["kind"] == "province")
+    for r in regs:
+        shapely.prepare(regs[r]["geometry"])
+    return [(g, regs[g]["geometry"]) for g in GROUPS], [(p, regs[p]["geometry"]) for p in provinces]
+
+
+def _inside(geom: shapely.Geometry, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    w, s, e, n = geom.bounds
+    near = (lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)
+    hit = np.zeros(len(lon), bool)
+    hit[near] = shapely.intersects_xy(geom, lon[near], lat[near])
+    return hit
+
+
+def _month_columns(start: date, end: date, groups, provinces) -> dict[str, np.ndarray]:
+    plat = "CASE platform " + " ".join(f"WHEN '{p}' THEN {i}" for i, p in enumerate(PLATFORMS)) + " END"
+    with cursor() as cur:
+        r = cur.execute(f"""SELECT acq_date, lon, lat, lon_e5, lat_e5, CAST(acq_hhmm AS INTEGER) AS hhmm, coalesce(frp, 0) AS frp, {plat} AS plat,
+                CASE WHEN instrument = 'MODIS' THEN conf_num WHEN conf_cat = 'low' THEN 1 WHEN conf_cat = 'nominal' THEN 2 ELSE 3 END AS conf,
+                CASE WHEN daynight = 'N' THEN 1 ELSE 0 END AS night,
+                CASE WHEN type_code IN (0, 1, 2, 3) THEN type_code ELSE {TYPE_UNKNOWN} END AS tc
+            FROM observations WHERE NOT superseded AND acq_date BETWEEN ? AND ?""", [start, end]).fetchnumpy()
+    lon, lat = np.asarray(r["lon"], float), np.asarray(r["lat"], float)
+    hhmm = np.asarray(r["hhmm"], int)
+    member = np.zeros(len(lon), "u1")
+    for bit, (_name, geom) in enumerate(groups):
+        member |= (_inside(geom, lon, lat).astype("u1") << bit).astype("u1")
+    prov = np.zeros(len(lon), "u1")
+    for k, (_name, geom) in enumerate(provinces):
+        prov[_inside(geom, lon, lat) & (prov == 0)] = k + 1
+    flags = np.asarray(r["plat"], int) | (np.asarray(r["night"], int) << 3) | (np.asarray(r["tc"], int) << 4)
+    day = (np.asarray(r["acq_date"], "datetime64[D]") - np.datetime64(start)).astype(int)
+    return {"day": day, "lon": quantize(np.asarray(r["lon_e5"]), BOX[0], LON_PER_DEG),
+            "lat": quantize(np.asarray(r["lat_e5"]), BOX[1], LAT_PER_DEG),
+            "minute": (hhmm // 100 * 60 + hhmm % 100).astype("<u2"), "frp": quantize_frp(np.asarray(r["frp"], float)),
+            "conf": np.asarray(r["conf"], int).astype("u1"), "flags": flags.astype("u1"), "groups": member, "province": prov}
+
+
+def write_months(out: Path, first: date, last: date, log=lambda _m: None) -> list[dict]:
+    groups, provinces = _region_index()
+    (out / "months").mkdir(parents=True, exist_ok=True)
+    index = []
+    for start in _month_starts(first, last):
+        end = min((start + timedelta(days=32)).replace(day=1) - timedelta(days=1), last)
+        cols = _month_columns(start, end, groups, provinces)
+        order = np.lexsort((cols["lon"], cols["lat"], cols["minute"], cols["flags"] & 7, cols["day"]))
+        cols = {k: v[order] for k, v in cols.items()}
+        ndays = (end - start).days + 1
+        edges = np.searchsorted(cols["day"], np.arange(ndays + 1))
+        head, body = [MAGIC, struct.pack("<B", ndays)], []
+        for d in range(ndays):
+            a, b = int(edges[d]), int(edges[d + 1])
+            blob = encode_block({k: v[a:b] for k, v in cols.items() if k != "day"}) if b > a else b""
+            head.append(struct.pack("<II", b - a, len(blob)))
+            body.append(blob)
+        data = b"".join(head + body)
+        (out / "months" / f"{start:%Y-%m}.bin").write_bytes(data)
+        index.append({"m": f"{start:%Y-%m}", "n": len(order), "bytes": len(data)})
+        log(f"  {start:%Y-%m}: {len(order):,} detections, {len(data) / 1e3:,.0f} KB")
+    return index
+
+
+def write_daily(out: Path, first: date, last: date, region_ids: list[str], log=lambda _m: None) -> dict[str, dict]:
+    """Per-platform daily totals, known-platform mask and fused value for the default filters, straight from `fusion`."""
+    (out / "daily").mkdir(parents=True, exist_ok=True)
+    info = {}
+    for rid in region_ids:
+        f = Q.Filters(start=first, end=last, aoi=f"region:{rid}")
+        arr = fusion.daily_platform_arrays(f)
+        like = fusion.daily_like(f)
+        counts = np.stack([arr["X"][p] for p in PLATFORMS])
+        if counts.max() > 65535:
+            raise ValueError(f"{rid}: a daily total does not fit in 16 bits")
+        known = sum((arr["K"][p].astype("u1") << i) for i, p in enumerate(PLATFORMS)).astype("u1")
+        fused = np.array([np.nan if v is None else v for v in like["series"]["FUSED"]["detections"]], "<f4")
+        raw = counts.astype("<u2").tobytes() + known.tobytes() + fused.tobytes()
+        blob = gzip.compress(raw, 9, mtime=0)
+        (out / "daily" / f"{rid}.bin").write_bytes(blob)
+        eff = fusion.effective(f)
+        info[rid] = {"bytes": len(blob), "coefficients": {k: round(v, 6) for k, v in eff["coefficients"].items()},
+                     "status": eff["status"], "status_label": eff["status_label"], "source": eff["source"]}
+        log(f"  daily {rid}: {len(blob) / 1e3:.0f} KB, {eff['status']}")
+    return info
+
+
+def write_pulse(out: Path, first: date, last: date) -> dict:
+    """MODIS detections per 0.1 degree cell and month. One instrument type only, so months are counted alike."""
+    months = _month_starts(first, last)
+    ncols = round((BOX[2] - BOX[0]) / PULSE_STEP)
+    nrows = round((BOX[3] - BOX[1]) / PULSE_STEP)
+    f = Q.Filters(start=first, end=last, platforms=["Terra", "Aqua"])
+    sql, params = Q.filtered_sql(f)
+    with cursor() as cur:
+        rows = cur.execute(f"""SELECT (year(acq_date) - {first.year}) * 12 + month(acq_date) - {first.month} AS m,
+                least(greatest(CAST(floor((lat - {BOX[1]}) / {PULSE_STEP}) AS INTEGER), 0), {nrows - 1}) * {ncols}
+                + least(greatest(CAST(floor((lon - {BOX[0]}) / {PULSE_STEP}) AS INTEGER), 0), {ncols - 1}) AS cell, count(*) AS n
+            FROM ({sql}) o GROUP BY 1, 2 ORDER BY 1, 2""", params).fetchnumpy()
+    m, cell, n = (np.asarray(rows[k], int) for k in ("m", "cell", "n"))
+    edges = np.searchsorted(m, np.arange(len(months) + 1)).astype("<u4")
+    raw = edges.tobytes() + cell.astype("<u4").tobytes() + np.minimum(n, 65535).astype("<u2").tobytes()
+    blob = gzip.compress(raw, 9, mtime=0)
+    (out / "pulse.bin").write_bytes(blob)
+    return {"months": len(months), "cols": ncols, "rows": nrows, "step": PULSE_STEP, "entries": len(cell), "bytes": len(blob),
+            "platforms": ["Terra", "Aqua"], "detections": int(n.sum())}
+
+
+def write_regions(out: Path) -> int:
+    """Simplified outlines for drawing. Statistics never use them."""
+    items = []
+    for rid, r in A.regions().items():
+        geom = shapely.simplify(r["geometry"], OUTLINE_TOLERANCE)
+        polys = [p for p in shapely.get_parts(geom) if p.area >= OUTLINE_MIN_AREA] or list(shapely.get_parts(geom))[:1]
+        p = r["properties"]
+        items.append({"id": rid, "name": p["name"], "kind": p["kind"], "bbox": [round(v, 3) for v in r["geometry"].bounds],
+                      "rings": [[round(v, 3) for xy in q.exterior.coords for v in xy[:2]] for q in polys]})
+    text = json.dumps({"tolerance_deg": OUTLINE_TOLERANCE, "regions": items}, ensure_ascii=False, separators=(",", ":"))
+    (out / "regions.json").write_text(text, encoding="utf-8")
+    return len(text)
+
+
+def _fingerprint(out: Path) -> str:
+    """Short hash over all pack files. The client adds it to every URL, so the files can be cached for good."""
+    h = hashlib.sha256()
+    for path in sorted([*out.glob("months/*.bin"), *out.glob("daily/*.bin"), out / "pulse.bin", out / "regions.json"]):
+        h.update(path.name.encode())
+        h.update(path.read_bytes())
+    return h.hexdigest()[:12]
+
+
+def build(out: Path, log=lambda _m: None) -> dict:
+    inv = Q.inventory()
+    if not inv["date_range"]:
+        raise ValueError("no data imported")
+    first, last = (date.fromisoformat(d) for d in inv["date_range"])
+    if out.exists():
+        for name in ("months", "daily"):
+            shutil.rmtree(out / name, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    groups, provinces = _region_index()
+    log("detections")
+    months = write_months(out, first, last, log)
+    log("daily totals and fused values")
+    daily = write_daily(out, first, last, [g for g, _ in groups] + [p for p, _ in provinces], log)
+    pulse = write_pulse(out, first, last)
+    regions_bytes = write_regions(out)
+    manifest = {
+        "format": FORMAT_VERSION, "build": _fingerprint(out), "app_version": APP_VERSION, "dataset_revision": get_revision(), "start": first.isoformat(),
+        "end": last.isoformat(), "detections": sum(x["n"] for x in months), "box": list(BOX),
+        "steps_per_degree": [LON_PER_DEG, LAT_PER_DEG], "platforms": PLATFORMS,
+        "columns": [[n, t.strip("<"), d] for n, t, d in DETECTION_COLUMNS], "frp": {"min": FRP_MIN, "max": FRP_MAX},
+        "groups": [g for g, _ in groups], "provinces": [p for p, _ in provinces], "months": months, "daily": daily,
+        "pulse": pulse, "regions_bytes": regions_bytes,
+        "records": {p: [a.isoformat(), b.isoformat()] for p, (a, b) in fusion.platform_records().items()},
+        "filters": Q.Filters(start=first, end=last).model_dump(mode="json", exclude={"start", "end", "grid"}),
+        "notes": ["Daily totals and fused values use the default filters and come from the same code as the API.",
+                  "Detections are complete (all confidence classes and types); the client applies the filters.",
+                  "Positions are stored in steps of about 85 m x 33 m that keep every grid cell; FRP in 4.6 % steps."]}
+    (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return manifest

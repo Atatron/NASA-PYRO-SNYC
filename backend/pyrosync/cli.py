@@ -6,6 +6,8 @@
     python -m pyrosync.cli serve
     python -m pyrosync.cli harmonize --start 2012-01-20 --end 2026-11-10 [--aoi region:kalimantan] [--viirs VIIRS_SNPP] --out DIR
     python -m pyrosync.cli harmonize-audit --out DIR [--runs A,B,C,D,E]
+    python -m pyrosync.cli packs --out ../frontend/public/record
+    python -m pyrosync.cli passes --granules DIR --out ../frontend/public/record/passes.bin
 """
 from __future__ import annotations
 
@@ -87,6 +89,11 @@ def main(argv: list[str] | None = None) -> int:
     fz = sub.add_parser("harmonize-fusion", help="Multi-sensor fusion validation reports (1.5): Indonesia, Kalimantan, Sumatra and a Terra-reference sensitivity run")
     fz.add_argument("--out", type=Path, required=True, help="Output folder (one sub-folder per run, plus FUSION.md)")
     fz.add_argument("--runs", default=None, help="Comma-separated subset of runs (N,K,S,T)")
+    pk = sub.add_parser("packs", help="Write the archive as static files for the globe, the opening and the calendar matrix (2.0)")
+    pk.add_argument("--out", required=True, type=Path)
+    ps = sub.add_parser("passes", help="Write the satellite pass table from downloaded NASA granule footprints (2.0)")
+    ps.add_argument("--granules", required=True, type=Path)
+    ps.add_argument("--out", required=True, type=Path)
     ins = sub.add_parser("insights", help="Write the AOI Insights package (regime, critical periods, years, recurrence) for one AOI and sensor")
     ins.add_argument("--aoi", required=True, help="AOI id, e.g. region:kalimantan")
     ins.add_argument("--series", default="MODIS", choices=["MODIS", "VIIRS_SNPP", "VIIRS_N20", "VIIRS_N21"])
@@ -144,6 +151,16 @@ def main(argv: list[str] | None = None) -> int:
             ho = s3["evaluation"]["held_out"]
             print(f"alpha={s3['fit']['alpha']:.4f} beta={s3['fit']['beta']:.4f}  held-out MAE {ho['unadjusted']['mae']:.3f} -> {ho['calibrated']['mae']:.3f}")
         print(f"Wrote {a.out}/report.md, report.json" + ("" if a.no_units else ", units.csv"))
+        return 0
+    if a.cmd == "packs":
+        from . import packs
+        m = packs.build(a.out, log=lambda msg: print(msg, file=sys.stderr))
+        print(json.dumps({"detections": m["detections"], "months": len(m["months"]), "bytes": sum(x["bytes"] for x in m["months"]),
+                          "revision": m["dataset_revision"], "range": [m["start"], m["end"]]}))
+        return 0
+    if a.cmd == "passes":
+        from . import passes
+        print(json.dumps(passes.build(a.granules, a.out)))
         return 0
     if a.cmd == "insights":
         from . import exports
