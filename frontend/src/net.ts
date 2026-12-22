@@ -14,7 +14,8 @@ export async function download(url: string, { heavy = false, headers, signal }: 
   for (const [i, patience] of PATIENCE.entries()) {
     const apart = heavy === (i % 2 === 0)
     try {
-      const got = await attempt(url, { headers, credentials: apart ? 'omit' : 'same-origin' }, patience, signal)
+      // a browser would join a second request for a file to the one that still fills its cache, and wait with it: 'reload' starts afresh
+      const got = await attempt(url, { headers, credentials: apart ? 'omit' : 'same-origin', cache: i ? 'reload' : 'default' }, patience, signal)
       if (got.ok || !apart) return got
       refused = got // a protected copy of the site answers only requests with credentials
     } catch (e) {

@@ -26,7 +26,7 @@ Headlines state the finding for the chosen area and day and change with them. Ev
 * Large downloads are streamed. 1.7 collected them first, and the host refuses such answers above 4.5 MB.
 * Pictures travel on a connection of their own, and a download that receives nothing for three seconds is asked again. On the line used
   for testing, pictures could freeze the one connection of the browser; four of eight first visits then waited over 20 seconds for the
-  detections. With the change they came after 1.8 to 3.0 seconds in four visits of four.
+  detections. Now a frozen download costs the page about three seconds.
 * On 23 December 2026 the online copy answered all 43 kinds of question that the pages ask. The slowest chart took 14 s with four
   questions at once, and the ZIP with all single records of 2015 took 25 s.
 
