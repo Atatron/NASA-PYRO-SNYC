@@ -1,7 +1,7 @@
 // Satellite geometry for one overpass: where the spacecraft was, what its scan line covered and how large a pixel was there.
 // Each overpass is stored as the time and longitude of its equator crossing (fitted to NASA granule footprints, see
 // backend/pyrosync/passes.py). The orbit is treated as circular with nominal inclination, period and altitude.
-import { EARTH_KM, RAD, add, clamp, cross, dot, scale, type Vec3 } from './geo'
+import { EARTH_KM, RAD, add, clamp, cross, dot, normalize, scale, type Vec3 } from './geo'
 
 export const PLATFORMS = ['Terra', 'Aqua', 'SNPP', 'N20', 'N21'] as const
 export type Platform = (typeof PLATFORMS)[number]
@@ -30,7 +30,7 @@ export interface Pass { t: number; lon: number; ascending: boolean }
 const SPIN = 0.25 // Earth rotation relative to a sun-synchronous orbit (whose plane turns with the sun), degrees per minute
 
 export interface CraftFrame {
-  down: Vec3 // unit vector to the ground point below the spacecraft
+  down: Vec3 // unit vector from the Earth's centre to the ground point below the spacecraft (nadir itself is the opposite direction)
   ahead: Vec3 // direction of flight
   side: Vec3 // orbit normal (left of the direction of flight)
 }
@@ -94,4 +94,23 @@ export function nearestPass(passes: readonly Pass[], t: number): Pass | null {
   let best: Pass | null = null
   for (const p of passes) if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p
   return best
+}
+
+const mix3 = (a: Vec3, b: Vec3, w: number): Vec3 => normalize(add(scale(a, 1 - w), scale(b, w)))
+
+/**
+ * Orbit frame at any minute of the day from the overpasses around it. Between two overpasses the spacecraft is carried
+ * forward from the first and back from the second; the two agree within a few degrees and are blended into one path.
+ */
+export function craftAt(passes: readonly Pass[], orbit: Orbit, t: number): CraftFrame | null {
+  let before: Pass | null = null, after: Pass | null = null
+  for (const p of passes) {
+    if (p.t <= t && (!before || p.t > before.t)) before = p
+    if (p.t > t && (!after || p.t < after.t)) after = p
+  }
+  if (!before || !after) { const only = before ?? after; return only && craftFrame(only, orbit, t) }
+  const w = (t - before.t) / (after.t - before.t), k = w * w * (3 - 2 * w)
+  const a = craftFrame(before, orbit, t), b = craftFrame(after, orbit, t)
+  const down = mix3(a.down, b.down, k), side = mix3(a.side, b.side, k)
+  return { down, ahead: normalize(cross(side, down)), side }
 }
