@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -20,7 +21,7 @@ from pydantic import AfterValidator, BaseModel, ValidationError
 
 from . import aoi as A
 from . import analysis as AN
-from . import cache, exports, firms, gibs, harmonize, ingest
+from . import cache, db, exports, firms, gibs, harmonize, ingest
 from . import insights as INS
 from . import live as LIVE
 from . import query as Q
@@ -72,6 +73,13 @@ async def _server_err(request: Request, e: Exception):
     frames = traceback.extract_tb(e.__traceback__)[-4:]
     where = " <- ".join(f"{fr.filename.rsplit('/', 2)[-1]}:{fr.lineno} {fr.name}" for fr in reversed(frames))
     logging.getLogger("pyrosync").error(_redact(f"pyrosync 500 ref={ref} {request.url.path} {type(e).__name__}: {_redact(str(e))[:400]} at {where}"))
+    if db.is_fatal(e) or db.was_cut_off(e):
+        if db.is_fatal(e):
+            # DuckDB refuses every later query on this connection. In a thread, because a reset waits for a running download.
+            disk_full = "No space left on device" in str(e)
+            await run_in_threadpool(db.recover_after_fatal, reseed=disk_full and get_settings().readonly, error=e)
+        return JSONResponse(status_code=503, headers={"Retry-After": "5", "Cache-Control": "no-store"},
+                            content={"detail": f"The server had to open the fire archive again (reference {ref}). Try again in a few seconds.", "ref": ref})
     return JSONResponse(status_code=500, content={"detail": f"Internal error (reference {ref}). The server log has the details.", "ref": ref})
 
 
