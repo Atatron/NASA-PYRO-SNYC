@@ -145,8 +145,8 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
       let r = await ask()
       if (r.status < 500) awake = true
       if (r.status === 422 && url.includes('aoi=custom') && (await sendAreaAgain?.(url).catch(() => false))) r = await ask()
-      if (!r.ok) throw new ApiError(r.status, await detailOf(r))
-      const text = await r.text()
+      const text = await textOf(r).catch(async (e) => { if (e instanceof ApiError) throw e; return textOf(await ask()) }) // it broke off on the way
+        .catch((e) => { throw e instanceof ApiError ? e : new ApiError(0, reasonOf(0)) })
       toStore(url, text)
       return JSON.parse(text) as T
     })()
@@ -159,6 +159,11 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
     signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
     p!.then(res, rej)
   })
+}
+
+async function textOf(r: Response): Promise<string> {
+  if (!r.ok) throw new ApiError(r.status, await detailOf(r))
+  return r.text()
 }
 
 async function detailOf(r: Response): Promise<string> {

@@ -2,6 +2,7 @@
 import { BufferAttribute, BufferGeometry, Points } from 'three'
 import { RAD } from '../record/geo'
 import { gunzip } from '../record/format'
+import { download } from '../net'
 import { EVERYWHERE, PROJECT_GLSL, layerMaterial, type CameraUniforms } from './space'
 
 export interface StarTable { n: number; dir: Float32Array; mag: Float32Array; colour: Float32Array }
@@ -62,7 +63,7 @@ export function createStars(camera: CameraUniforms) {
   return {
     object: points,
     async load(url: string) {
-      const t = decodeStars(await gunzip(new Uint8Array(await (await fetch(url)).arrayBuffer())))
+      const t = decodeStars(await gunzip(new Uint8Array(await (await download(url, { heavy: true })).body.arrayBuffer())))
       geometry.setAttribute('position', new BufferAttribute(t.dir, 3))
       geometry.setAttribute('mag', new BufferAttribute(t.mag, 1))
       geometry.setAttribute('colour', new BufferAttribute(t.colour, 1))
