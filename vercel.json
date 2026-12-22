@@ -6,10 +6,50 @@
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
-      "includeFiles": "{backend/pyrosync/**,deploy/pyrosync-demo.duckdb,deploy/blob/manifest.json}",
-      "excludeFiles": "{sample_data/**,frontend/**,backend/tests/**,data/**,.venv/**,deploy/blob/db/**,deploy/blob/node_modules/**,deploy/hf/**}",
+      "includeFiles": "{backend/pyrosync/**,deploy/blob/manifest.json}",
+      "excludeFiles": "{sample_data/**,frontend/**,backend/tests/**,data/**,.venv/**,deploy/blob/db/**,deploy/blob/node_modules/**,deploy/hf/**,deploy/pyrosync-demo.duckdb}",
       "maxDuration": 60
     }
   },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/record/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(earth|craft|poster)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
+    }
+  ]
 }
