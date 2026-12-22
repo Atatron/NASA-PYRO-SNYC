@@ -2,11 +2,12 @@
 import { useRef, useState } from 'react'
 import { Flame } from '../components/Header'
 import { RecordMatrix } from '../components/RecordMatrix'
-import { Icon, Seg } from '../components/ui'
+import { Seg } from '../components/ui'
 import type { Scene } from '../globe/scene'
 import { longDate } from '../globe/hud/Place'
 import type { Stage } from '../stage/engine'
 import { useApp } from '../state'
+import { useView } from '../workspace'
 import { cls, fmtDate, fmtNum } from '../util'
 import { STORY_DATE } from './director'
 import { useFacts, type Facts } from './facts'
@@ -23,14 +24,14 @@ const openGlobe = (date?: string) => {
 export function Story({ stage, onScene }: { stage: Stage | null; onScene: (s: Scene) => void }) {
   const page = useRef<HTMLElement>(null), [still, setStill] = useState(false), { facts, error } = useFacts()
   const chapter = useDirector(stage, page, still, onScene)
-  const run = useRunDay(stage)
+  const run = useRunDay(stage), noGlobe = useView((s) => s.noGlobe !== null)
   const beside = chapter !== 'title' && chapter !== 'years' && chapter !== 'open'
   return (
     <>
       <div aria-hidden className={cls('pointer-events-none fixed inset-0 z-[5] bg-gradient-to-t from-[rgba(5,7,10,.94)] via-[rgba(5,7,10,.72)] via-45% to-transparent to-70% transition-opacity duration-500 lg:bg-gradient-to-r lg:from-[rgba(5,7,10,.93)] lg:via-[rgba(5,7,10,.76)] lg:via-35% lg:to-transparent lg:to-65%', beside ? 'opacity-100' : 'opacity-0')} />
       <div aria-hidden className={cls('pointer-events-none fixed inset-0 z-[5] bg-[rgba(5,7,10,.86)] transition-opacity duration-500', chapter === 'years' ? 'opacity-100' : 'opacity-0')} />
       <main id="main" ref={page} className="relative z-10 text-ink" data-testid="story">
-        <Title watch={run.start} still={still} setStill={setStill} calm={stage?.calm ?? true} />
+        <Title watch={noGlobe ? null : run.start} still={still} setStill={setStill} calm={stage?.calm ?? true} />
         <Chapter id="day">
           <Head>One day, five satellites</Head>
           <Text>Terra, Aqua, Suomi NPP, NOAA-20 and NOAA-21 circle the Earth from pole to pole. Each time one of them crosses the islands, it leaves behind the fires it recorded.</Text>
@@ -58,7 +59,9 @@ export function Story({ stage, onScene }: { stage: Stage | null; onScene: (s: Sc
   )
 }
 
-function Title({ watch, still, setStill, calm }: { watch: () => void; still: boolean; setStill: (v: boolean) => void; calm: boolean }) {
+/** The words before the first scroll. index.html holds a copy, so that they stand there before the program has loaded; a test compares the two.
+ *  `watch`: runs the day; null in a browser that cannot draw the globe. */
+export function Title({ watch, still, setStill, calm }: { watch: (() => void) | null; still: boolean; setStill: (v: boolean) => void; calm: boolean }) {
   return (
     <section data-testid="story-title" className="relative" style={{ height: '115lvh' }}>
       <div aria-hidden className="absolute inset-x-0 top-[48svh] h-[67svh] bg-gradient-to-b from-transparent via-[rgba(5,7,10,.82)] via-25% to-[rgba(5,7,10,.9)] lg:hidden" />
@@ -67,11 +70,12 @@ function Title({ watch, still, setStill, calm }: { watch: () => void; still: boo
         <div className="max-w-[25rem] lg:self-end">
           <p className="text-[15px] leading-relaxed text-ink/95 lg:text-[17px]">PyroSync puts 26 years of NASA fire detections on one globe and one scale, so a day in 2002 can be compared with a day in 2026.</p>
           <div className="mt-5 flex flex-wrap gap-2.5">
-            <button type="button" className="btn btn-primary h-12 px-4 text-sm sm:px-5 sm:text-[15px]" onClick={() => openGlobe()} data-testid="open-globe">Open the globe</button>
-            <button type="button" className="btn h-12 bg-[rgba(5,7,10,.5)] px-4 text-sm sm:px-5 sm:text-[15px]" onClick={watch} data-testid="watch-day">Watch 7 October 2026</button>
+            <button type="button" className="btn btn-primary h-12 px-4 text-sm sm:px-5 sm:text-[15px]" onClick={() => openGlobe()} data-testid="open-globe">{watch ? 'Open the globe' : 'Open the map'}</button>
+            {watch && <button type="button" className="btn h-12 bg-[rgba(5,7,10,.5)] px-4 text-sm sm:px-5 sm:text-[15px]" onClick={watch} data-testid="watch-day">Watch 7 October 2026</button>}
           </div>
           <p className="mt-4 text-[13px] leading-relaxed text-ink/75">Seen from above Sumatra at sunrise, 21:07 UTC on 7 October 2026. Orange points are fire detections, white ones are city lights.
-            {!calm && <> <button type="button" className="link" aria-pressed={still} onClick={() => setStill(!still)} data-testid="still">{still ? 'Let the view drift' : 'Hold the view still'}</button></>}</p>
+            {!watch && ' This browser cannot turn the globe, so the picture stands still.'}
+            {watch && !calm && <> <button type="button" className="link" aria-pressed={still} onClick={() => setStill(!still)} data-testid="still">{still ? 'Let the view drift' : 'Hold the view still'}</button></>}</p>
         </div>
       </div>
     </section>
@@ -163,7 +167,7 @@ function Credits() {
     <footer className="mt-12 flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t border-white/20 pt-4 text-xs leading-relaxed text-ink/75">
       <span className="flex items-center gap-1.5"><Flame className="h-4 w-4" />Independent prototype made for the NASA Space Apps Challenge. Not an official NASA application.</span>
       <span>Detections: NASA FIRMS. Imagery: NASA GIBS and Black Marble. Spacecraft: NASA 3D Resources. Stars: Yale Bright Star Catalogue.</span>
-      <a className="link inline-flex items-center gap-1" href="https://github.com/Atatron/NASA-PYRO-SNYC"><Icon name="doc" className="h-3.5 w-3.5" />Source code</a>
+      <a className="link" href="https://github.com/Atatron/NASA-PYRO-SNYC">Source code on GitHub</a>
     </footer>
   )
 }

@@ -5,14 +5,14 @@ import { Icon } from '../../components/ui'
 import { loadOutlines } from '../../record/client'
 import { ORBITS, PLATFORMS } from '../../record/orbit'
 import { SENSOR_DARK, SENSOR_NAME } from '../../stage/colours'
-import type { Stage } from '../../stage/engine'
 import type { FireHit } from '../../stage/pick'
 import { useApp } from '../../state'
 import { fmtDate, fmtNum } from '../../util'
 import { dateOfHit, selectFire } from '../actions'
 import { shortName } from '../area'
-import { current } from '../scene'
+import { current } from '../current'
 import { useGlobe, type CellPick } from '../store'
+import type { Surface } from '../surface'
 import { clock, localClock, zoneOf } from '../time'
 
 const place = (h: { lon: number; lat: number }) => `${Math.abs(h.lat).toFixed(3)}° ${h.lat < 0 ? 'S' : 'N'}, ${h.lon.toFixed(3)}° E`
@@ -43,7 +43,7 @@ function Card({ title, colour, onClose, children, testid }: { title: string; col
     <section className="hud p-3.5 text-[13px]" aria-label={title} data-testid={testid}>
       <div className="mb-2 flex items-center gap-2">
         {colour && <span aria-hidden className="h-3.5 w-3.5" style={{ background: colour }} />}<h2 className="font-bold">{title}</h2>
-        <button type="button" className="-mr-1.5 -mt-1.5 ml-auto flex h-8 w-8 items-center justify-center hover:bg-hover active:bg-soft max-lg:h-11 max-lg:w-11" aria-label="Close" onClick={onClose}><Icon name="x" /></button>
+        <button type="button" className="-mr-1.5 -mt-1.5 ml-auto flex h-8 w-8 items-center justify-center hover:bg-hover active:bg-soft max-lg:h-11 max-lg:w-11" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
       </div>
       {children}
     </section>
@@ -51,7 +51,7 @@ function Card({ title, colour, onClose, children, testid }: { title: string; col
 }
 const Row = ({ k, children }: { k: string; children: ReactNode }) => <div className="grid grid-cols-[6.25rem_1fr] gap-2 py-[3px]"><dt className="text-muted">{k}</dt><dd className="num min-w-0">{children}</dd></div>
 
-export function FireCard({ stage }: { stage: Stage | null }) {
+export function FireCard({ stage }: { stage: Surface | null }) {
   const hit = useGlobe((s) => s.hit), date = useApp((s) => s.date), manifest = useGlobe((s) => s.manifest)
   const [names, setNames] = useState<Record<string, string>>({})
   useEffect(() => { loadOutlines().then((o) => setNames(Object.fromEntries(o.map((r) => [r.id, shortName(r.name)]))), () => { /* the province line is left out */ }) }, [])
@@ -92,7 +92,7 @@ function nearest(rows: ObsRecord[], h: FireHit): ObsRecord | null {
   return rows.reduce<ObsRecord | null>((best, r) => (!best || off(r) < off(best) ? r : best), null)
 }
 
-export function CellCard({ stage }: { stage: Stage | null }) {
+export function CellCard({ stage }: { stage: Surface | null }) {
   const pick = useGlobe((s) => s.cell), info = useGlobe((s) => s.columns), set = useApp((s) => s.set)
   if (!pick || !info) return null
   const close = () => { stage?.pickColumn(-1); useGlobe.getState().set({ cell: null }); set({ selectedCell: null }) }

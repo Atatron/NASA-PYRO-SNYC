@@ -1,12 +1,13 @@
-// What the controls and the pointer do to the globe.
-import { EARTH_KM } from '../record/geo'
-import { circleId, useApp } from '../state'
+// What the controls and the pointer do to the globe and the flat map.
+import { circleId, circleKm, useApp } from '../state'
 import { addDays } from '../util'
 import type { FireHit } from '../stage/pick'
 import type { Pose } from '../stage/camera'
 import type { Stage } from '../stage/engine'
 import { cellAt, shown } from './columns'
+import { current } from './current'
 import { useGlobe } from './store'
+import { distOf, type Surface } from './surface'
 
 /** Starts or stops the clock. From the whole day or its end, a run begins at 00:00 UTC. */
 export function togglePlay(stage: Stage): void {
@@ -19,12 +20,27 @@ export const keepMinute = (m: number | null) => useApp.getState().set({ minute: 
 
 export const spellPose = (p: Pose): string => [p.lon.toFixed(3), p.lat.toFixed(3), p.dist.toFixed(5), p.bearing.toFixed(1), p.pitch.toFixed(1)].join()
 
-export function selectFire(stage: Stage | null, hit: FireHit | null): void { stage?.setMarker(hit); useGlobe.getState().set({ hit }) }
+export function selectFire(stage: Surface | null, hit: FireHit | null): void { stage?.setMarker(hit); useGlobe.getState().set({ hit }) }
 
 /** Radius for a circle that fills a useful part of the screen at this distance. */
 export const radiusFor = (dist: number): number => { const km = dist * 900; return km < 5 ? 5 : km > 400 ? 400 : Math.round(km / 5) * 5 }
 
-export function clickGlobe(stage: Stage | null, hit: FireHit | null, ground: [number, number] | null): void {
+/** From now on a click sets the centre of a circle. */
+export function startCircle(): void {
+  const s = useApp.getState()
+  useGlobe.getState().set({ radius: circleKm(s.aoi) ?? radiusFor(useGlobe.getState().reach) })
+  s.set({ analyzeMode: 'click', lastRegionAoi: s.aoi.startsWith('circle:') ? s.lastRegionAoi : s.aoi })
+}
+
+/** Shows what lies under the pointer and returns the cursor that fits it; '' where there is nothing. */
+export function pointAt(hit: FireHit | null, x: number, y: number, ground: [number, number] | null): string {
+  const s = useApp.getState(), g = useGlobe.getState(), cell = s.page === 'explore' && s.mapLayer !== 'points' && ground ? cellAt(ground) : undefined
+  if (hit || cell) g.set({ hover: { x, y, hit, cell: cell ? { cell: cell.cell, size: shown.size } : null } })
+  else if (g.hover) g.set({ hover: null })
+  return s.analyzeMode === 'click' ? 'crosshair' : hit || cell ? 'pointer' : ''
+}
+
+export function clickGround(stage: Surface | null, hit: FireHit | null, ground: [number, number] | null): void {
   const s = useApp.getState()
   if (s.analyzeMode === 'click') {
     if (!ground) return
@@ -43,9 +59,9 @@ export function clickGlobe(stage: Stage | null, hit: FireHit | null, ground: [nu
 
 /** Opens the globe above a place, high enough to see about `km` kilometres of it. */
 export function visitPlace(lon: number, lat: number, km: number): void {
-  const pose: Pose = { lon, lat, dist: (km * 1.6) / EARTH_KM, bearing: 0, pitch: 0 }
-  useGlobe.getState().set({ goal: pose })
-  useApp.getState().set({ page: 'explore', surface: 'globe', camera: spellPose(pose) })
+  const pose: Pose = { lon, lat, dist: distOf(km), bearing: 0, pitch: 0 }
+  useApp.getState().set({ page: 'explore', surface: 'globe', camera: spellPose(pose) }) // a globe that is not on screen goes there when it is
+  current.surface?.visit(pose)
 }
 
 /** Date of a detection: the window ends on the chosen day. */

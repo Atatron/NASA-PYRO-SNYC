@@ -55,13 +55,3 @@ export interface LeftOut { available: boolean; reason?: string; start: string | 
 /** What the packs hold for every area: the report, the test day by day and the test per 1 degree cell. */
 export interface AreaTest { report: FusionReport; left_out: LeftOut; regions: FusionRegions }
 export interface PairTest { run: HarmonizationRun; errors: HErrors; daily: AggReport }
-
-export const PLATFORM_SHORT: Record<string, string> = { Terra: 'Terra', Aqua: 'Aqua', SNPP: 'S-NPP', N20: 'NOAA-20', N21: 'NOAA-21' }
-export const FUSION_STATUS_TEXT: Record<FusionStatus, string> = {
-  passes: 'Validated (project rules, AOI daily totals)',
-  not_validated: 'Experimental — not validated for this area',
-  insufficient: 'Insufficient validation data',
-}
-export function fusionStatusClass(st: string | undefined): string {
-  return st === 'passes' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100' : 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'
-}

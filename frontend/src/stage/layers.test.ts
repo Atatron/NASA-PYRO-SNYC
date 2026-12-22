@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { distanceKm, length, toLonLat } from '../record/geo'
+import { circleRing, distanceKm, length, toLonLat } from '../record/geo'
 import { ORBITS, craftAt, craftFrame, type Pass } from '../record/orbit'
 import { fillGaps } from './imagery'
-import { circleRing, segmentsOf } from './lines'
+import { segmentsOf } from './lines'
 import { decodeStars, siderealAngle } from './stars'
 import { craftPosition, scanPoint } from './swath'
 

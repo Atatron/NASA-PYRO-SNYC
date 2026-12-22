@@ -8,24 +8,27 @@ import { PageFoot, Views } from './components/Views'
 import { useInventory, useRegions } from './hooks'
 import { useApp } from './state'
 import { cls, fmtNum } from './util'
-import { useView } from './workspace'
+import { WORKSPACES, useView, workspaceOf } from './workspace'
 import GlobePage from './pages/GlobePage'
 // the analysis pages load on demand: the globe and its opening need none of them
 const FlatMap = lazy(() => import('./pages/FlatMap'))
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
 const HistoryPage = lazy(() => import('./pages/HistoryPage'))
 const Workbench = lazy(() => import('./pages/Workbench'))
-const DataMethods = lazy(() => import('./pages/DataMethods'))
+const MethodsPage = lazy(() => import('./pages/MethodsPage'))
 const HarmonizationPage = lazy(() => import('./pages/HarmonizationPage'))
 const InsightsPage = lazy(() => import('./pages/InsightsPage'))
 
+const TITLE = document.title // of the opening, from index.html
 const phone = () => Math.min(window.screen.width, window.screen.height) < 600
 
 export default function App() {
   const s = useApp(), view = useView(), inv = useInventory(), regions = useRegions()
   useInventoryAdoption(inv.data)
   useRevisionPolling()
-  const globe = s.page === 'story' || (s.page === 'explore' && s.surface === 'globe' && !view.noGlobe)
+  useEffect(() => { document.title = s.page === 'story' ? TITLE : `PyroSync: ${WORKSPACES.find((w) => w.id === workspaceOf(s.page))!.label}` }, [s.page])
+  const flat = s.page === 'explore' && (s.surface === 'flat' || view.noGlobe !== null), globe = s.page === 'story' || (s.page === 'explore' && !flat)
+  useEffect(() => { if (!flat) useView.getState().set({ ownArea: null }) }, [flat])
   // once opened the globe stays alive behind the other pages, so coming back is instant; phones free the memory instead
   const opened = useRef(false)
   opened.current ||= globe
@@ -34,16 +37,17 @@ export default function App() {
   return (
     <div className="flex h-full flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[2000] focus:bg-ink focus:p-2 focus:text-bg">Skip to content</a>
-      <Header over={globe} dataset={dataset} />
+      <Header over={s.page === 'story' ? 'opening' : globe || flat ? 'instrument' : null} dataset={dataset} />
       {(globe || (opened.current && !phone())) && <div className={globe ? 'contents' : 'hidden'}><GlobePage active={globe} regions={regions} /></div>}
-      {!globe && <AnalysisPages regions={regions} inv={inv} />}
+      {flat && <Suspense fallback={<div className="dark fixed inset-0 bg-bg text-ink" />}><FlatMap regions={regions} /></Suspense>}
+      {!globe && !flat && <AnalysisPages regions={regions} inv={inv} />}
       <BottomNav />
     </div>
   )
 }
 
 /** Pages that can draw from the packed record show it at once; the others wait for the analysis server. */
-const NEEDS_SERVER = new Set(['explore', 'story', 'workbench'])
+const NEEDS_SERVER = new Set(['workbench'])
 
 function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inventory | null; error: string | null } }) {
   const s = useApp(), view = useView(), empty = inv.data?.observations_total === 0, waiting = !inv.data && NEEDS_SERVER.has(s.page)
@@ -51,19 +55,18 @@ function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inven
     <>
       <ContextBar regions={regions} inventory={inv.data} />
       <LoadBar />
-      <main id="main" key={`${s.page}${view.insView}${view.wbView}`} className="min-h-0 flex-1 overflow-auto max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+      <main id="main" key={`${s.page}${view.insView}${view.wbView}${view.metView}`} className="min-h-0 flex-1 overflow-auto max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         {!empty && <Views />}
         {inv.error && <div className="mx-auto max-w-[1560px] px-4 pt-6 md:px-8 lg:px-12"><div role="alert" className="note-warn max-w-[80ch] px-3 py-2 text-sm">The analysis server does not answer ({inv.error}). Figures drawn from the packed record still work. Reload this page in a minute for the rest, or start the backend if you run PyroSync yourself.</div></div>}
         <Suspense fallback={<Waiting label="Loading the page" />}>
           {empty && s.page !== 'data' ? <NothingImported />
             : waiting ? (!inv.error && <Waiting label="Waking the analysis server. The first visit in a while takes up to 20 seconds." />)
-              : s.page === 'data' ? <DataMethods />
-                : s.page === 'explore' || s.page === 'story' ? <FlatMap />
-                  : s.page === 'calendar' ? <CalendarPage />
-                    : s.page === 'history' ? <HistoryPage />
-                      : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
-                        : s.page === 'insights' ? <InsightsPage view={view.insView} />
-                          : <Workbench regions={regions} view={view.wbView} />}
+              : s.page === 'data' ? <MethodsPage view={empty ? 'files' : view.metView} regions={regions} />
+                : s.page === 'calendar' ? <CalendarPage />
+                  : s.page === 'history' ? <HistoryPage />
+                    : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
+                      : s.page === 'insights' ? <InsightsPage view={view.insView} />
+                        : <Workbench regions={regions} view={view.wbView} />}
         </Suspense>
         <PageFoot />
       </main>
@@ -79,7 +82,7 @@ function NothingImported() {
     <div className="mx-auto max-w-[1560px] px-4 pt-12 md:px-8 lg:px-12">
       <h1 className="display text-3xl">No data imported yet</h1>
       <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-muted">Import FIRMS files of MODIS and VIIRS, as CSV or ZIP. Nothing is shown until real observations exist.</p>
-      <button type="button" className="btn btn-primary mt-6" onClick={() => set({ page: 'data' })}>Import FIRMS files</button>
+      <button type="button" className="btn btn-primary mt-6" onClick={() => { useView.getState().set({ metView: 'files' }); set({ page: 'data' }) }}>Import FIRMS files</button>
     </div>
   )
 }

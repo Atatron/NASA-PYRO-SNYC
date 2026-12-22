@@ -1,4 +1,7 @@
 import { create } from 'zustand'
+import { distOf } from './globe/surface'
+import { kmPerPixel } from './record/geo'
+import { PICTURES } from './stage/catalogue'
 import { addDays, clampDate, parseISO, toISO, type ISODate } from './util'
 
 export type Page = 'story' | 'explore' | 'insights' | 'calendar' | 'history' | 'workbench' | 'harmonization' | 'data'
@@ -24,26 +27,20 @@ export interface AppState {
   viirsConf: string[]
   types: string[]
   daynight: string[]
-  basemap: 'light' | 'dark' | 'none'
-  imagery: string // GIBS layer id or 'off'
-  imageryOverride: ISODate | null // explicit nearest-date substitution
   mapLayer: 'cells' | 'points' | 'harmonized'
-  // 1.5: adaptive display grid, Click-to-Analyze and a restorable map view
+  // 1.5: adaptive display grid and Click-to-Analyze
   gridMode: 'auto' | 'manual'
   analyzeMode: 'region' | 'click'
   clickAt: string // 'lat,lon' of the Click-to-Analyze centre ('' = none)
-  circleFrac: number // circle diameter as a fraction of the shortest visible map side
   lastRegionAoi: string // Region AOI to return to from Click-to-Analyze
-  view: string // 'lat,lon,zoom' of the Explore map ('' = fit the AOI)
-  // 2.0: the globe
+  // 2.0: the globe, and a flat map with the same controls
   surface: 'globe' | 'flat'
-  picture: string // satellite picture on the globe: 'auto', 'none' or an id from stage/sources.ts
+  ground: 'places' | 'picture' | 'none' // what lies below the fires on the flat map
+  picture: string // satellite picture: 'auto', 'none' or an id from stage/catalogue.ts
   light: 'sun' | 'day' | 'dim'
   colourBy: 'energy' | 'sensor'
   minute: number | null // time of day shown on the globe, minutes from 00:00 UTC; null = the whole day
-  camera: string // 'lon,lat,distance,bearing,pitch' of the globe ('' = fit the area)
-  mapZoom: number
-  mapBbox: string | null
+  camera: string // 'lon,lat,distance,bearing,pitch' of the globe and the flat map ('' = fit the area)
   elevatedMode: ElevatedMode
   percentile: number
   threshold: number | null
@@ -53,8 +50,6 @@ export interface AppState {
   baselineMinYears: number
   calendarScale: 'range' | 'month'
   revision: number
-  mapBusy: boolean
-  imageryBusy: boolean
   selectedCell: { ci: number; cj: number } | null
   dataRange: [ISODate, ISODate] | null
   set: (p: Partial<AppState>) => void
@@ -89,8 +84,6 @@ const FIELDS = {
   viirsConf: among('low', 'nominal', 'high'),
   types: among('0', '1', '2', '3', 'unknown'),
   daynight: among('D', 'N'),
-  basemap: oneOf('light', 'dark', 'none'),
-  imagery: like(/^\w{1,80}$/),
   mapLayer: oneOf('cells', 'points', 'harmonized'),
   elevatedMode: oneOf('range_percentile', 'fixed', 'baseline'),
   percentile: between(50, 100),
@@ -104,10 +97,9 @@ const FIELDS = {
   gridMode: oneOf('auto', 'manual'),
   analyzeMode: oneOf('region', 'click'),
   clickAt: like(new RegExp(`^(?:${N},${N})?$`)),
-  circleFrac: between(0.05, 0.8),
   lastRegionAoi: area,
-  view: like(new RegExp(`^(?:${N},${N},${N})?$`)),
   surface: oneOf('globe', 'flat'),
+  ground: oneOf('places', 'picture', 'none'),
   picture: like(/^\w{1,40}$/),
   light: oneOf('sun', 'day', 'dim'),
   colourBy: oneOf('energy', 'sensor'),
@@ -136,6 +128,16 @@ export function readHash(hash: string): Partial<AppState> {
   const out = readSettings((k) => h.get(k))
   // links made before 1.5 name a grid but no grid mode: they keep that manual grid
   if (out.grid !== undefined && !h.has('gridMode')) out.gridMode = 'manual'
+  return { ...oldMap(h), ...out }
+}
+
+/** The map of 1.x links: 'view' was latitude, longitude and zoom, 'basemap' and 'imagery' what lay below the fires. */
+function oldMap(h: URLSearchParams): Partial<AppState> {
+  const out: Partial<AppState> = {}, v = (h.get('view') ?? '').split(',').map(Number)
+  if (v.length === 3 && v.every(Number.isFinite) && Math.abs(v[0]) < 85 && v[2] >= 2 && v[2] <= 18) out.camera = [v[1], v[0], distOf(kmPerPixel(256 * 2 ** v[2], v[0]) * 700).toFixed(5), 0, 0].join()
+  const picture = PICTURES.find((p) => p.gibs === h.get('imagery'))
+  if (picture) return { ...out, ground: 'picture', picture: picture.id }
+  if (h.has('basemap')) out.ground = h.get('basemap') === 'none' ? 'none' : 'places'
   return out
 }
 
@@ -143,8 +145,9 @@ const THEME_KEY = 'pyrosync-theme-2' // the 1.x key was written on every visit, 
 function storedTheme(): 'light' | 'dark' {
   try { return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark' } catch { return 'dark' }
 }
-/** Switches the page at once, so that charts drawn in the same render read the new colours. */
-export function showTheme(theme: 'light' | 'dark'): void { document.documentElement.classList.toggle('dark', theme === 'dark') }
+/** Opening, globe and flat map are pictures of the Earth from space with panels on top: dark in both themes. */
+export const themeShown = (s: Pick<AppState, 'page' | 'theme'>): 'light' | 'dark' => (s.page === 'explore' || s.page === 'story' ? 'dark' : s.theme)
+const showTheme = (s: AppState) => { document.documentElement.classList.toggle('dark', themeShown(s) === 'dark') }
 
 /** Range of the packed record, used until the server has told its own. */
 const RECORD: [ISODate, ISODate] = ['2000-11-01', '2026-11-14']
@@ -166,24 +169,18 @@ export const useApp = create<AppState>((set, get) => ({
   viirsConf: ['nominal', 'high'],
   types: ['0', 'unknown'], // 1.3: FIRMS NRT rows carry no type column; excluding them would read recent weeks as zero
   daynight: ['D', 'N'],
-  basemap: 'dark',
-  imagery: 'off',
-  imageryOverride: null,
   mapLayer: 'points',
   gridMode: 'auto',
   analyzeMode: 'region',
   clickAt: '',
-  circleFrac: 0.22,
   lastRegionAoi: 'region:indonesia',
-  view: '',
   surface: 'globe',
+  ground: 'places',
   picture: 'auto',
   light: 'sun',
   colourBy: 'energy',
   minute: null,
   camera: '',
-  mapZoom: 5,
-  mapBbox: null,
   elevatedMode: 'range_percentile',
   percentile: 90,
   threshold: null,
@@ -193,23 +190,21 @@ export const useApp = create<AppState>((set, get) => ({
   baselineMinYears: 5,
   calendarScale: 'range',
   revision: 0,
-  mapBusy: false,
-  imageryBusy: false,
   selectedCell: null,
   dataRange: null,
   ...readHash(typeof window === 'undefined' ? '' : window.location.hash),
   set: (p) => {
-    if (p.theme) { showTheme(p.theme); try { localStorage.setItem(THEME_KEY, p.theme) } catch { /* storage unavailable: the choice lasts for this visit */ } }
+    if (p.theme) try { localStorage.setItem(THEME_KEY, p.theme) } catch { /* storage unavailable: the choice lasts for this visit */ }
     set(p)
   },
   setDate: (d) => {
     const s = get()
-    set({ date: clampDate(d, s.start, s.end), imageryOverride: null })
+    set({ date: clampDate(d, s.start, s.end) })
   },
   goTo: (d) => {
     const s = get(), [lo, hi] = s.dataRange ?? RECORD, date = clampDate(d, lo, hi), y = date.slice(0, 4)
     const range = date < s.start || date > s.end ? { start: clampDate(`${y}-01-01`, lo, hi), end: clampDate(`${y}-12-31`, lo, hi) } : {}
-    set({ date, imageryOverride: null, ...range })
+    set({ date, ...range })
   },
 }))
 
@@ -236,12 +231,15 @@ export function applyViewConfig(cfg: unknown): Partial<AppState> {
 // The opening keeps the plain address, so that a reload shows it again.
 let t: number | undefined
 if (typeof window !== 'undefined') useApp.subscribe((s) => {
+  showTheme(s) // before the pages hear of the change: charts read the colours of the page while they draw
   window.clearTimeout(t)
   t = window.setTimeout(() => {
     const h = s.page === 'story' ? '' : '#' + serializeState(s)
     if (window.location.hash !== h) history.replaceState(null, '', h || window.location.pathname + window.location.search)
   }, 150)
 })
+
+if (typeof document !== 'undefined') showTheme(useApp.getState())
 
 export function frameWindow(date: ISODate, mode: FrameMode): [ISODate, ISODate] {
   return [addDays(date, -(mode - 1)), date]
@@ -268,31 +266,8 @@ export function filterParams(s: AppState): URLSearchParams {
   return p
 }
 
-export function selectedSeries(platforms: string[]): string[] {
-  const order = ['MODIS', 'VIIRS_N20', 'VIIRS_N21', 'VIIRS_SNPP']  // the harmonized series (FUSED) is never a per-sensor column
-  const map: Record<string, string> = { Terra: 'MODIS', Aqua: 'MODIS', N20: 'VIIRS_N20', N21: 'VIIRS_N21', SNPP: 'VIIRS_SNPP' }
-  const set_ = new Set(platforms.map((p) => map[p]))
-  return order.filter((x) => set_.has(x))
-}
-
-// ---- 1.5: adaptive display grid (presentation only; analysis statistics keep the analysis grid `grid`)
+/** Cell sizes of the density layer, in degrees. */
 export const GRID_CHOICES = [0.25, 0.1, 0.05, 0.01] as const
-export function gridForZoom(z: number): number {
-  if (z <= 5) return 0.25
-  if (z <= 7) return 0.1
-  if (z <= 10) return 0.05
-  return 0.01
-}
-export function displayGrid(s: Pick<AppState, 'gridMode' | 'grid' | 'mapZoom'>): number {
-  return s.gridMode === 'auto' ? gridForZoom(Math.round(s.mapZoom)) : s.grid
-}
-/** Bounding box for map requests on fine grids: the viewport snapped outward to 0.5° (better cache reuse), or null when the grid is coarse. */
-export function displayBbox(s: Pick<AppState, 'mapBbox'>, grid: number): string | null {
-  if (grid > 0.05 || !s.mapBbox) return null
-  const [w, so, e, n] = s.mapBbox.split(',').map(Number)
-  const f = (x: number) => Math.floor(x * 2) / 2, c = (x: number) => Math.ceil(x * 2) / 2
-  return [Math.max(-180, f(w)), Math.max(-90, f(so)), Math.min(180, c(e)), Math.min(90, c(n))].join(',')
-}
 export function circleKm(aoi: string): number | null {
   if (!aoi.startsWith('circle:')) return null
   const r = Number(aoi.split(',')[2])

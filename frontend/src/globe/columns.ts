@@ -7,12 +7,12 @@ import type { Manifest } from '../record/format'
 import { gridCells, type Cell, type QualityFilter } from '../record/frame'
 import type { Platform } from '../record/orbit'
 import { SERIES_PLATFORMS } from '../record/series'
-import type { Stage } from '../stage/engine'
 import { GRID_CHOICES, filterParams, isDefaultFilter, useApp, type AppState } from '../state'
 import { SERIES_SHORT, addDays, diffDays } from '../util'
 import type { Scene } from './scene'
-import { current } from './scene'
+import { current } from './current'
 import { useGlobe } from './store'
+import type { Surface } from './surface'
 
 /** Cell size for a camera distance in Earth radii: about 12 to 40 pixels per cell on a laptop. */
 export const gridForDistance = (dist: number): number => (dist > 0.6 ? 0.25 : dist > 0.2 ? 0.1 : dist > 0.07 ? 0.05 : 0.01)
@@ -29,11 +29,11 @@ export const shown: { cells: Map<string, { cell: Cell; index: number }>; size: n
 
 export const cellAt = ([lon, lat]: [number, number]) => shown.cells.get(`${Math.floor((lon + 180) / shown.size)},${Math.floor((lat + 90) / shown.size)}`)
 
-export function useColumns(stage: Stage | null, scene: Scene, version: number): void {
+export function useColumns(stage: Surface | null, scene: Scene, version: number): void {
   const { counts, shape } = useGlobe(), app = useApp()
   const dist = useGlobe((s) => s.reach), size = app.gridMode === 'manual' ? app.grid : gridForDistance(dist)
   const harmonized = scene.layer === 'harmonized', series = harmonized ? 'FUSED' : densitySeries(scene.series, counts?.inside ?? null)
-  const fused = useFusedCells(harmonized && version > 0, scene, size, app)
+  const fused = useFusedCells(harmonized && version > 0 && !!stage, scene, size, app)
   useEffect(() => {
     if (!stage) return
     if (scene.layer === 'points') { stage.setLayer('fires'); useGlobe.getState().set({ columns: null }); return }

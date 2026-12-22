@@ -1,10 +1,10 @@
 // Turns an area id of the app ('region:…', 'circle:…', 'custom:…', 'none') into something to draw, to fit and to filter by.
 import { getJSON } from '../api'
-import { EARTH_KM, DEG, RAD } from '../record/geo'
+import { EARTH_KM, DEG, RAD, circleRing } from '../record/geo'
 import { loadOutlines } from '../record/client'
 import type { Area } from '../record/frame'
 import type { Manifest } from '../record/format'
-import { circleRing } from '../stage/lines'
+import { keptArea } from './ownArea'
 
 export type Box = [number, number, number, number]
 export interface AreaShape { id: string; name: string; bbox: Box; rings: number[][]; area: Area }
@@ -51,7 +51,7 @@ export async function resolveArea(aoi: string, packed: Manifest | null): Promise
     const o = (await loadOutlines().catch(() => [])).find((r) => r.id === id)
     if (o) return { id: aoi, name: shortName(o.name), bbox: o.bbox, rings: o.rings, area: (packed && packedArea(id, packed)) ?? polygon(o.rings, o.bbox) }
   }
-  const f = await getJSON<Feature>(aoi.startsWith('region:') ? `/api/regions/${encodeURIComponent(id)}.geojson` : `/api/aoi/${encodeURIComponent(aoi)}`)
+  const f = (keptArea(aoi) as Feature | null) ?? await getJSON<Feature>(aoi.startsWith('region:') ? `/api/regions/${encodeURIComponent(id)}.geojson` : `/api/aoi/${encodeURIComponent(aoi)}`)
   const rings = ringsOf(f), bbox = boxOf(rings)
   return { id: aoi, name: shortName(f.properties?.name ?? 'Drawn area'), bbox, rings, area: polygon(rings, bbox) }
 }

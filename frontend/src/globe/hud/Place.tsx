@@ -1,4 +1,5 @@
 // Which area and which day the globe shows, in large type, each one a control.
+import { useLayoutEffect, useRef } from 'react'
 import type { Region } from '../../api'
 import { AreaOptions, chooseArea } from '../../components/AreaSelect'
 import { Icon, Seg } from '../../components/ui'
@@ -9,15 +10,33 @@ import { useGlobe } from '../store'
 
 export const longDate = (d: string): string => { const [y, m, dd] = d.split('-').map(Number); return `${dd} ${MONTHS[m - 1]} ${y}` }
 
-export function Place({ regions, small = false }: { regions: Region[]; small?: boolean }) {
+/** Sets the largest type size at which the text fits its line. */
+function useFit(text: string, largest: number, smallest: number) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const fit = () => {
+      el.style.fontSize = `${largest}px`
+      const room = el.clientWidth / el.scrollWidth
+      if (room < 1) el.style.fontSize = `${Math.max(smallest, Math.floor(largest * room * 2) / 2)}px`
+    }
+    fit()
+    document.fonts.addEventListener('loadingdone', fit)
+    return () => document.fonts.removeEventListener('loadingdone', fit)
+  }, [text, largest, smallest])
+  return ref
+}
+
+export function Place({ regions, title, small = false }: { regions: Region[]; title: string; small?: boolean }) {
   const s = useApp(), shape = useGlobe((x) => x.shape)
   const lo = s.dataRange?.[0] ?? '2000-11-01', hi = s.dataRange?.[1] ?? '2026-11-14'
-  const name = shape?.id === s.aoi ? shape.name : shortName(regions.find((r) => r.id === s.aoi)?.name ?? 'Area')
+  const name = shape?.id === s.aoi ? shape.name : shortName(regions.find((r) => r.id === s.aoi)?.name ?? 'Area'), fitted = useFit(name, small ? 26 : 38, 18)
   return (
-    <div className="[text-shadow:0_1px_12px_rgba(5,7,10,.9)]">
-      <h1 className="sr-only">PyroSync globe</h1>
-      <label className="relative -ml-1 inline-flex max-w-full items-center gap-2 px-1 hover:bg-white/10 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink">
-        <span className={cls('display truncate', small ? 'text-[26px]' : name.length > 18 ? 'text-[28px]' : 'text-[38px]')} aria-hidden>{name}</span>
+    <div>
+      <h1 className="sr-only">{title}</h1>
+      <label className="relative -ml-1 inline-flex max-w-[calc(100%+0.25rem)] items-center gap-2 px-1 hover:bg-white/10 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink">
+        <span ref={fitted} className="display min-w-0 truncate" aria-hidden>{name}</span>
         <Icon name="down" className="h-5 w-5 shrink-0 opacity-70" />
         <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&_*]:bg-panel" aria-label="Area" data-testid="aoi-select" value={s.aoi} onChange={(e) => chooseArea(e.target.value)}><AreaOptions regions={regions} /></select>
       </label>

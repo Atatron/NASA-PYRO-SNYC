@@ -5,7 +5,7 @@ import type { Instances } from '../record/frame'
 import type { Manifest } from '../record/format'
 import { ORBITS, PLATFORMS, craftAt, type CraftFrame, type Pass, type Platform } from '../record/orbit'
 import { transmittanceTexture } from './atmosphere'
-import { clampPose, degreesPerPixel, flight, groundAt, viewOf, type Lens, type Pose, type View } from './camera'
+import { clampPose, degreesPerPixel, distanceToFit, flight, groundAt, viewOf, type Lens, type Pose, type View } from './camera'
 import { SENSOR_DARK, SENSOR_NAME, linearRgb } from './colours'
 import { createColumns, type ColumnCell } from './columns'
 import { Controls, type ControlHost } from './controls'
@@ -15,6 +15,7 @@ import { createFires } from './fires'
 import { Imagery, type ImagerySource, type ImageryStatus } from './imagery'
 import { drawLabels, type CraftTag } from './labels'
 import { createLines, type Rings } from './lines'
+import { LOOK } from './look'
 import { fullScreenMesh } from './pass'
 import { pickFire, type FireHit } from './pick'
 import { Post } from './post'
@@ -34,10 +35,9 @@ export interface StageHooks {
   hover?: (hit: FireHit | null, x: number, y: number, ground: [number, number] | null) => void
   click?: (hit: FireHit | null, ground: [number, number] | null) => void
   imagery?: (s: ImageryStatus) => void
+  whole?: () => void // ground, city lights and fires are drawn for the first time
   lost?: () => void
 }
-/** Sizes and strengths that the opening animates; the instrument keeps these values. */
-export const LOOK = { craftPx: 84, swath: 1, fires: 1, fireSize: 1, stars: 1, lines: 1, places: true, haze: 0.5, bloom: 1, exposure: 1 }
 export interface StageSetup { canvas: HTMLCanvasElement; overlay: HTMLCanvasElement; calm: boolean; small: boolean; hooks: StageHooks }
 
 /** Close view of a spacecraft instead of a view of the ground. Angles in degrees around the spacecraft, distance in its lengths. */
@@ -98,7 +98,10 @@ export class Stage implements ControlHost {
   private quality = 1
   private pace = { ms: 16, frames: 0, since: 0 }
   private resting = true
+  private placed = false // nobody has asked for a place yet: the start position is not one to report
   private dead = false
+  private lit = false // the city lights have arrived
+  private whole = false
 
   constructor({ canvas, overlay, calm, small, hooks }: StageSetup) {
     this.calm = calm
@@ -149,6 +152,7 @@ export class Stage implements ControlHost {
   async loadSky(): Promise<void> {
     const [whole, near] = await Promise.all([loadPicture('/earth/lights-4k.webp', true), loadPicture('/earth/lights-region.webp', false), this.stars.load('/earth/stars.bin')])
     if (this.dead) return
+    this.lit = true
     this.earth.uniforms.uLights.value = whole
     this.earth.uniforms.uLightsPatch.value = near
     this.earth.uniforms.uPatchBox.value.set(88, -16, 148, 14)
@@ -243,16 +247,30 @@ export class Stage implements ControlHost {
 
   flyTo(to: Partial<Pose>, ms?: number, done?: () => void): void {
     this.controls.halt()
+    this.placed = true
     const target = clampPose({ ...this.pose, bearing: 0, pitch: 0, ...to }), f = flight(this.pose, target)
     if (this.calm || f.length < 1e-3) { this.pose = target; this.trip = null; done?.() }
     else this.trip = { at: f.at, from: 0, ms: ms ?? clamp(900 + f.length * 650, 900, 4200), done }
     this.invalidate()
   }
   get flying(): boolean { return this.trip !== null }
+  get viewHeight(): number { return this.lens.height }
+
+  visit(to: Pose, ms?: number): void {
+    this.placed = true
+    const from = this.trip?.at(1) ?? this.pose, still = Math.abs(from.lon - to.lon) + Math.abs(from.lat - to.lat) < 2e-3 && Math.abs(from.dist / to.dist - 1) < 1e-3 && Math.abs(from.bearing - to.bearing) + Math.abs(from.pitch - to.pitch) < 0.2
+    if (still) return
+    if (ms === 0) { this.trip = null; this.pose = clampPose(to); this.invalidate() } else this.flyTo(to, ms)
+  }
+
+  /** Flies to where a box fits between the panels. */
+  showBox([w, s, e, n]: readonly number[], ms?: number): void {
+    this.flyTo({ lon: (w + e) / 2, lat: (s + n) / 2, dist: distanceToFit([w, s, e, n], this.lens, this.freeShare()) }, ms)
+  }
 
   // ---- control host
 
-  moved(): void { this.trip = null; this.hooks.moved?.(); this.invalidate() }
+  moved(): void { this.trip = null; this.placed = true; this.hooks.moved?.(); this.invalidate() }
   click(x: number, y: number): void {
     const v = this.view(), hit = this.pick(x, y)
     this.hooks.click?.(hit, groundAt(v, x, y))
@@ -297,10 +315,11 @@ export class Stage implements ControlHost {
     const busy = [travelling, this.tick(dt), this.relight(dt), this.fadeBase(dt)].some(Boolean)
     const view = this.view(), loading = this.pictures.update(view, [this.pose.lon, this.pose.lat], this.dpr * this.quality, now, dt)
     this.draw(view)
+    if (!this.whole && this.lit && this.base.now && this.data) { this.whole = true; this.hooks.whole?.() }
     this.hooks.imagery?.(this.pictures.status)
     if (this.pointer && !travelling) { const { x, y } = this.pointer; this.pointer = null; this.hooks.hover?.(this.pick(x, y), x, y, groundAt(view, x, y)) }
     if (travelling) this.resting = false
-    else if (!this.resting) { this.resting = true; this.hooks.settled?.(this.pose) }
+    else if (!this.resting) { this.resting = true; if (this.placed) this.hooks.settled?.(this.pose) }
     this.adapt(gap, busy)
     if (busy || loading) this.invalidate()
   }

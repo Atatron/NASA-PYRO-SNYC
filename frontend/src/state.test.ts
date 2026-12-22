@@ -21,6 +21,22 @@ describe('settings from links', () => {
     expect(readHash('#page=explore&grid=0.05')).toMatchObject({ grid: 0.05, gridMode: 'manual' })
   })
 
+  it('translates the flat map of 1.x links: place, background and picture', () => {
+    const s = readHash('#page=explore&view=-2.5,113.9,7&basemap=light&imagery=MODIS_Terra_CorrectedReflectance_TrueColor')
+    expect(s).toMatchObject({ ground: 'picture', picture: 'MODIS_Terra' })
+    const [lon, lat, dist] = s.camera!.split(',').map(Number)
+    expect([lon, lat]).toEqual([113.9, -2.5])
+    expect(dist).toBeGreaterThan(0.15) // zoom 7 shows about 850 km on a laptop
+    expect(dist).toBeLessThan(0.3)
+    expect(readHash('#page=explore&basemap=none&imagery=off').ground).toBe('none')
+    expect(readHash('#page=explore&basemap=dark&imagery=off').ground).toBe('places')
+    expect(readHash('#page=explore&imagery=Something_Else')).toEqual({ page: 'explore' })
+  })
+
+  it('prefers the camera of a newer link', () => {
+    expect(readHash('#view=-2.5,113.9,7&camera=100,0,0.5,0,0').camera).toBe('100,0,0.5,0,0')
+  })
+
   it('accepts circles, own areas and camera positions', () => {
     expect(readHash('#aoi=circle:-2.5000,113.9000,50').aoi).toBe('circle:-2.5000,113.9000,50')
     expect(readHash('#aoi=custom:0123456789abcdef').aoi).toBe('custom:0123456789abcdef')

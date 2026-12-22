@@ -53,8 +53,6 @@ export const SERIES_SHORT: Record<string, string> = {
   UNION: 'Any selected sensor',
   FUSED: 'Harmonized (all sensors)',
 }
-export const PLATFORM_SERIES: Record<string, string> = { Terra: 'MODIS', Aqua: 'MODIS', N20: 'VIIRS_N20', N21: 'VIIRS_N21', SNPP: 'VIIRS_SNPP' }
-export const PLATFORM_LABEL: Record<string, string> = { Terra: 'Terra (MODIS)', Aqua: 'Aqua (MODIS)', N20: 'NOAA-20 (VIIRS)', N21: 'NOAA-21 (VIIRS)', SNPP: 'Suomi NPP (VIIRS)' }
 
 export const METRIC_INFO: Record<string, { label: string; unit: string; short: string }> = {
   cells: { label: 'Occupied grid cells', unit: 'cells/day', short: 'cells' },

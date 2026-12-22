@@ -3,7 +3,8 @@ import { HIDDEN, INSIDE, type Instances } from '../record/frame'
 import { toVec } from '../record/geo'
 import { project, viewOf, type Lens, type Pose } from './camera'
 import { describeFire, pickFire } from './pick'
-import { covers, pictureFor, PICTURES } from './sources'
+import { covers, PICTURES } from './catalogue'
+import { pictureFor } from './catalogue'
 
 const grid = { box: [94, -12, 142, 7] as [number, number, number, number], steps_per_degree: [1300, 3400] as [number, number], platforms: ['Terra', 'Aqua', 'SNPP', 'N20', 'N21'] as never, frp: { min: 0.1, max: 10000 } }
 const lens: Lens = { width: 1200, height: 800, fov: 35, offset: [0, 0] }

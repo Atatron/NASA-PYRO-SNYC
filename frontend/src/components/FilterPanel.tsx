@@ -1,89 +1,104 @@
-import { useEffect, useRef } from 'react'
+// What counts as a detection: satellites, quality, kind of heat source, time of day, and the size of a grid cell.
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { Inventory } from '../api'
-import { useFrame } from '../hooks'
 import { useApp } from '../state'
-import { PLATFORM_LABEL, cls } from '../util'
-import { Info, Warnings } from './ui'
+import { SERIES_COLOR, cls, fmtNum } from '../util'
+import { PLATFORMS } from '../record/orbit'
+import { SENSOR_NAME } from '../stage/colours'
 
-/** Number of filters that differ from the default preset, for the badge on the button. */
-export function changedFilters(s: { modisMinConf: number; viirsConf: string[]; types: string[]; daynight: string[]; gridMode: string }): number {
-  return [s.modisMinConf !== 30, [...s.viirsConf].sort().join() !== 'high,nominal', [...s.types].sort().join() !== '0,unknown', s.daynight.length !== 2, s.gridMode === 'manual'].filter(Boolean).length
+const USUAL = { modisMinConf: 30, viirsConf: ['nominal', 'high'], types: ['0', 'unknown'], daynight: ['D', 'N'], gridMode: 'auto', grid: 0.1 } as const
+const KINDS: [string, string][] = [['0', 'Vegetation fire, presumed'], ['1', 'Active volcano'], ['2', 'Other fixed source on land'], ['3', 'Offshore'], ['unknown', 'No kind given yet']]
+const CELLS: [number, string][] = [[0.25, '0.25°, about 28 km'], [0.1, '0.1°, about 11 km'], [0.05, '0.05°, about 6 km'], [0.01, '0.01°, about 1 km']]
+
+interface Chosen { platforms?: string[]; modisMinConf: number; viirsConf: string[]; types: string[]; daynight: string[]; gridMode: string }
+
+const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x))
+
+/** Number of settings that differ from the usual ones, for the button. `available`: the satellites in the archive. */
+export function changedFilters(s: Chosen, available?: string[]): number {
+  return [!!available && !!s.platforms && available.some((p) => !s.platforms!.includes(p)), s.modisMinConf !== USUAL.modisMinConf, !same(s.viirsConf, USUAL.viirsConf),
+    !same(s.types, USUAL.types), s.daynight.length !== 2, s.gridMode === 'manual'].filter(Boolean).length
+}
+
+/** What the present settings leave out, in words. */
+export function leftOut(s: Chosen): string {
+  const missing = (all: [string, string][], kept: string[]) => all.filter(([v]) => !kept.includes(v)).map(([, name]) => name)
+  const parts = [
+    ...(s.modisMinConf > 0 ? [`MODIS below confidence ${s.modisMinConf}`] : []),
+    ...missing([['low', 'VIIRS of low confidence'], ['nominal', 'VIIRS of nominal confidence'], ['high', 'VIIRS of high confidence']], s.viirsConf),
+    ...missing([['0', 'vegetation fires'], ['1', 'volcanoes'], ['2', 'other fixed sources'], ['3', 'offshore sources'], ['unknown', 'records without a kind']], s.types),
+    ...missing([['D', 'day passes'], ['N', 'night passes']], s.daynight),
+  ]
+  return parts.length === 0 ? 'Every record counts.' : `Left out: ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}.`
+}
+
+const toggled = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+
+function Row({ on, onChange, rows, off = false, children }: { on: boolean; onChange: () => void; rows?: number; off?: boolean; children: ReactNode }) {
+  return (
+    <label className={cls('flex min-h-7 items-center gap-2.5 max-md:min-h-11', off && 'text-muted')}>
+      <input type="checkbox" checked={on} onChange={onChange} />{children}
+      {rows !== undefined && <span className="num ml-auto text-xs text-muted">{fmtNum(rows)}</span>}
+    </label>
+  )
+}
+
+const Group = ({ title, note, children }: { title: string; note?: string; children: ReactNode }) => (
+  <fieldset className="border-t border-line pt-3">
+    <legend className="float-left mb-1 w-full font-bold">{title}</legend>
+    <div className="clear-both">{children}{note && <p className="mt-1.5 text-xs leading-relaxed text-muted">{note}</p>}</div>
+  </fieldset>
+)
+
+/** Records of the whole archive behind each choice, where the server has counted them. */
+function counted(inv?: Inventory | null) {
+  const sum = <T extends { rows: number }>(list: T[] | undefined, is: (x: T) => boolean) => (list ? list.filter(is).reduce((n, x) => n + x.rows, 0) : undefined)
+  return {
+    satellite: (p: string) => sum(inv?.products, (x) => x.platform === p),
+    viirs: (c: string) => sum(inv?.confidence_counts, (x) => x.instrument === 'VIIRS' && x.category === c),
+    kind: (k: string) => sum(inv?.type_counts, (x) => String(x.type_code ?? 'unknown') === k),
+  }
 }
 
 /** `className` places the panel next to its button. */
 export function FilterPanel({ inventory, onClose, className = 'absolute right-0 top-11' }: { inventory?: Inventory | null; onClose: () => void; className?: string }) {
-  const s = useApp()
-  const avail = inventory?.available_platforms ?? []
-  const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v])
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => { ref.current?.querySelector<HTMLElement>('input,button')?.focus() }, [])
+  const s = useApp(), ref = useRef<HTMLDivElement>(null), rows = counted(inventory), available = inventory?.available_platforms ?? [...PLATFORMS], changed = changedFilters(s, available)
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('input')?.focus() }, [])
   return (
-    <div ref={ref} role="dialog" aria-label="Filters" onKeyDown={(e) => e.key === 'Escape' && onClose()}
-      className={cls(className, 'z-[1300] max-h-[calc(100dvh-5rem)] w-[360px] max-w-[calc(100vw-1.5rem)] space-y-4 overflow-y-auto rounded-xl border border-line bg-panel p-4 text-[13px] text-ink')}>
-      <div>
-        <div className="label mb-1">Sensors / platforms</div>
-        {['Terra', 'Aqua', 'N20', 'N21', 'SNPP'].map((p) => {
-          const has = avail.includes(p)
-          return (
-            <label key={p} className={cls('flex items-center gap-2 py-0.5', !has && 'text-muted')}>
-              <input type="checkbox" checked={s.platforms.includes(p)} onChange={() => s.set({ platforms: toggle(s.platforms, p) })} />
-              {PLATFORM_LABEL[p]} {!has && <span className="text-xs">(not in imported data)</span>}
-            </label>
-          )
-        })}
-        <p className="mt-1 text-xs text-muted">Adding satellites can increase detections even if underlying activity is unchanged.</p>
-      </div>
-      <div>
-        <div className="label mb-1">Quality <Info>Sensor-specific filters. MODIS confidence is numeric 0–100 (FIRMS classes: low &lt;30, nominal 30–79, high ≥80). VIIRS confidence is categorical (low/nominal/high) and defined differently. The default preset (MODIS ≥30; VIIRS nominal+high) is a filter choice, not a guarantee of equivalent detection performance.</Info></div>
-        <label className="flex items-center gap-2">MODIS confidence ≥
-          <input type="number" min={0} max={100} className="field w-20" value={s.modisMinConf} onChange={(e) => s.set({ modisMinConf: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} />
-        </label>
-        <div className="mt-1 flex flex-wrap gap-3">VIIRS:
-          {['low', 'nominal', 'high'].map((c) => (
-            <label key={c} className="flex items-center gap-1"><input type="checkbox" checked={s.viirsConf.includes(c)} onChange={() => s.set({ viirsConf: toggle(s.viirsConf, c) })} />{c}</label>
-          ))}
-        </div>
-        <button className="mt-1 text-xs link" onClick={() => s.set({ modisMinConf: 30, viirsConf: ['nominal', 'high'] })}>Reset to default preset</button>
-      </div>
-      <div>
-        <div className="label mb-1">Detection type <Info>FIRMS type codes (MODIS/VIIRS user guides): 0 presumed vegetation fire, 1 active volcano, 2 other static land source, 3 offshore. NRT files may lack a type (shown as unknown). Excluded types are disclosed on every derived result.</Info></div>
-        {[['0', 'Presumed vegetation fire (0)'], ['1', 'Active volcano (1)'], ['2', 'Other static land source (2)'], ['3', 'Offshore (3)'], ['unknown', 'Unknown / missing type (FIRMS NRT has no type column)']].map(([v, l]) => (
-          <label key={v} className="flex items-center gap-2 py-0.5"><input type="checkbox" checked={s.types.includes(v)} onChange={() => s.set({ types: toggle(s.types, v) })} />{l}</label>
+    <div ref={ref} role="dialog" aria-label="Filters" onKeyDown={(e) => e.key === 'Escape' && onClose()} data-testid="filters"
+      className={cls(className, 'z-[1300] max-h-[calc(100dvh-5rem)] w-[340px] max-w-[calc(100vw-1.5rem)] space-y-3.5 overflow-y-auto border border-edge bg-panel p-4 text-[13px] text-ink')}>
+      <fieldset>
+        <legend className="mb-1 flex w-full items-baseline justify-between font-bold">Satellites{inventory && <span className="text-xs font-normal text-muted">records in the archive</span>}</legend>
+        {PLATFORMS.map((p) => (
+          <Row key={p} on={s.platforms.includes(p)} off={!available.includes(p)} rows={available.includes(p) ? rows.satellite(p) : undefined} onChange={() => s.set({ platforms: toggled(s.platforms, p) })}>
+            <span className="h-3 w-3" style={{ background: SERIES_COLOR[p] }} aria-hidden />{SENSOR_NAME[p]}{!available.includes(p) && ', no data imported'}
+          </Row>
         ))}
+        <p className="mt-1.5 text-xs leading-relaxed text-muted">More satellites find more detections, also when no more land burns.</p>
+      </fieldset>
+      <Group title="Confidence" note="The two sensors rate it differently, so equal settings do not make them equal.">
+        <label className="flex min-h-9 items-center justify-between gap-3">MODIS, 0 to 100, from
+          <input type="number" min={0} max={100} className="field num w-[4.5rem]" value={s.modisMinConf} onChange={(e) => s.set({ modisMinConf: Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))) })} />
+        </label>
+        {['low', 'nominal', 'high'].map((c) => <Row key={c} on={s.viirsConf.includes(c)} rows={rows.viirs(c)} onChange={() => s.set({ viirsConf: toggled(s.viirsConf, c) })}>VIIRS, {c}</Row>)}
+      </Group>
+      <Group title="Kind of heat source" note="Near-real-time records carry no kind yet. VIIRS files of versions 1 and 2 label some industrial heat as vegetation fire.">
+        {KINDS.map(([v, name]) => <Row key={v} on={s.types.includes(v)} rows={rows.kind(v)} onChange={() => s.set({ types: toggled(s.types, v) })}>{name}</Row>)}
+      </Group>
+      <Group title="Passes">
+        <div className="flex gap-6">{[['D', 'By day'], ['N', 'By night']].map(([v, name]) => <Row key={v} on={s.daynight.includes(v)} onChange={() => s.set({ daynight: toggled(s.daynight, v) })}>{name}</Row>)}</div>
+      </Group>
+      <Group title="Grid cells" note="The size also sets how occupied cells are counted. Left to the zoom, the counts use 0.1°.">
+        <select className="field w-full" aria-label="Size of the grid cells" value={s.gridMode === 'auto' ? 'auto' : s.grid}
+          onChange={(e) => s.set(e.target.value === 'auto' ? { gridMode: 'auto', grid: USUAL.grid } : { gridMode: 'manual', grid: Number(e.target.value) })}>
+          <option value="auto">Size follows the zoom</option>{CELLS.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+        </select>
+      </Group>
+      <div className="border-t border-line pt-3" data-testid="filters-applied"><p className="leading-relaxed" aria-live="polite">{leftOut(s)}</p></div>
+      <div className="flex justify-between gap-2">
+        <button type="button" className="btn" disabled={changed === 0} data-testid="filters-reset" onClick={() => s.set({ ...USUAL, viirsConf: [...USUAL.viirsConf], types: [...USUAL.types], daynight: [...USUAL.daynight], platforms: [...available] })}>Usual settings</button>
+        <button type="button" className="btn" onClick={onClose}>Close</button>
       </div>
-      <div className="flex flex-wrap items-center gap-4">
-        <div>
-          <div className="label mb-1">Day / night</div>
-          {['D', 'N'].map((v) => <label key={v} className="mr-3 inline-flex items-center gap-1"><input type="checkbox" checked={s.daynight.includes(v)} onChange={() => s.set({ daynight: toggle(s.daynight, v) })} />{v === 'D' ? 'Day' : 'Night'}</label>)}
-        </div>
-        <div>
-          <div className="label mb-1">Grid <Info>WGS84 degree grid anchored at (−180°, −90°). Degree cells are not equal-area; a 0.01° cell is not 1 km². Auto changes only the map display with the zoom (3–5: 0.25°, 6–7: 0.1°, 8–10: 0.05°, 11+: 0.01°); statistics keep the analysis grid ({s.grid}°). A manual choice sets both.</Info></div>
-          <select className="field" value={s.gridMode === 'auto' ? 'auto' : s.grid} onChange={(e) => { const v = e.target.value; if (v === 'auto') s.set({ gridMode: 'auto' }); else s.set({ gridMode: 'manual', grid: Number(v) }) }} aria-label="Grid size">
-            <option value="auto">Auto (recommended)</option><option value={0.25}>0.25°</option><option value={0.1}>0.1°</option><option value={0.05}>0.05°</option><option value={0.01}>0.01° (exploration)</option>
-          </select>
-        </div>
-      </div>
-      <AppliedNote />
-      <div className="flex justify-end"><button className="btn" onClick={onClose}>Close</button></div>
-    </div>
-  )
-}
-
-/** What the server actually applied to the current map frame (filter disclosure and data warnings). */
-function AppliedNote() {
-  const f = useFrame().data
-  if (!f) return null
-  const d = f.filter_disclosure
-  return (
-    <div className="border-t border-line pt-3" data-testid="filters-applied">
-      <div className="label mb-1">Applied to the current results</div>
-      <ul className="space-y-0.5 text-xs text-muted">
-        <li>{String(d.modis_quality)}; {String(d.viirs_quality)}</li>
-        <li>Types included: {d.types_included.join(', ')}</li>
-        <li>Types excluded: {d.types_excluded.join(', ') || 'none'}</li>
-        <li>Revision {f.dataset_revision} · {f.processing_version}</li>
-      </ul>
-      <div className="mt-2"><Warnings items={f.warnings} /></div>
     </div>
   )
 }

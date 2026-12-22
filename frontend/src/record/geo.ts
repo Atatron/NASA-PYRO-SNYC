@@ -3,6 +3,9 @@ export type Vec3 = [number, number, number]
 export const RAD = Math.PI / 180
 export const DEG = 180 / Math.PI
 export const EARTH_KM = 6371.0088
+export const KM_AROUND = 2 * Math.PI * EARTH_KM
+/** Size of a pixel on a Web Mercator map whose whole world is `scale` pixels wide. */
+export const kmPerPixel = (scale: number, lat: number) => (KM_AROUND * Math.cos(lat * RAD)) / scale
 
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -39,4 +42,13 @@ export function subsolarPoint(utcMs: number): [number, number] {
   const dec = Math.asin(Math.sin(eps) * Math.sin(lambda)) * DEG
   const gmst = 280.46061837 + 360.98564736629 * n
   return [wrapLon(ra - gmst), dec]
+}
+
+/** Circle of `km` around a point, as one ring. */
+export function circleRing(lon: number, lat: number, km: number, steps = 96): number[] {
+  const c = toVec(lon, lat), a = normalize(Math.abs(c[2]) > 0.9 ? cross(c, [1, 0, 0]) : cross(c, [0, 0, 1])), b = cross(c, a), r = km / EARTH_KM
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = (i / steps) * 2 * Math.PI
+    return toLonLat(add(scale(c, Math.cos(r)), scale(add(scale(a, Math.cos(t)), scale(b, Math.sin(t))), Math.sin(r))))
+  }).flat()
 }

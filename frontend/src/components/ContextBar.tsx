@@ -40,7 +40,7 @@ export function MetricPick() {
 }
 
 export function ContextBar({ regions, inventory }: { regions: Region[]; inventory?: Inventory | null }) {
-  const s = useApp(), records = useView((v) => v.wbView === 'records'), reads = s.page === 'workbench' && records ? [] : READS[s.page], [open, setOpen] = useState<'filters' | 'export' | null>(null), wrap = useRef<HTMLDivElement>(null)
+  const s = useApp(), records = useView((v) => v.wbView === 'records'), method = useView((v) => v.metView === 'method') && s.page === 'data', reads = s.page === 'workbench' && records ? [] : READS[s.page], [open, setOpen] = useState<'filters' | 'export' | null>(null), wrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const h = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(null) }
     document.addEventListener('mousedown', h)
@@ -48,6 +48,7 @@ export function ContextBar({ regions, inventory }: { regions: Region[]; inventor
   }, [])
   const name = s.aoi === 'none' ? 'Whole archive' : s.aoi.startsWith('circle:') ? `Circle of ${s.aoi.split(',')[2]} km` : s.aoi.startsWith('custom:') ? 'Drawn area' : shortName(regions.find((r) => r.id === s.aoi)?.name ?? 'Area')
   const changed = changedFilters(s)
+  if (method) return null // that page works out one example and reads none of these settings
   return (
     <div className="z-[900] shrink-0 border-b border-line bg-bg" data-testid="context-bar">
       <div className="mx-auto flex max-w-[1560px] flex-wrap items-center gap-x-1 gap-y-0 px-2 py-2 md:px-6 lg:px-10">
@@ -57,7 +58,7 @@ export function ContextBar({ regions, inventory }: { regions: Region[]; inventor
         </div>
         <div ref={wrap} className="relative ml-auto flex items-center gap-1 text-[13px]">
           <button type="button" className="pick" aria-expanded={open === 'filters'} data-testid="open-filters" onClick={() => setOpen(open === 'filters' ? null : 'filters')}><Icon name="filter" />Filters{changed > 0 && <span className="chip bg-ink text-bg">{changed}</span>}</button>
-          <button type="button" className="pick" aria-expanded={open === 'export'} data-testid="open-export" onClick={() => setOpen(open === 'export' ? null : 'export')}><Icon name="download" />Export</button>
+          {s.page !== 'data' && <button type="button" className="pick" aria-expanded={open === 'export'} data-testid="open-export" onClick={() => setOpen(open === 'export' ? null : 'export')}><Icon name="download" />Export</button>}
           {open === 'filters' && <FilterPanel inventory={inventory} onClose={() => setOpen(null)} />}
           {open === 'export' && <ExportMenu onClose={() => setOpen(null)} />}
         </div>

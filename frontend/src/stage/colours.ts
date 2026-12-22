@@ -12,5 +12,13 @@ export function linearRgb(hex: string): [number, number, number] {
   return [f(1), f(3), f(5)]
 }
 
-/** Steps of the heat scale used for detections and columns, for legends (same stops as HEAT_GLSL in fires.ts). */
-export const HEAT_STEPS = ['#c63f1b', '#ff6f28', '#ffa94e', '#ffd99a', '#fff3dc']
+/** The heat scale of detections and columns as it looks on screen after the tone curve of the globe (HEAT_GLSL in fires.ts). */
+const HEAT_STOPS: [number, string][] = [[0, '#c63f1b'], [0.34, '#ff6f28'], [0.62, '#ffa94e'], [0.82, '#ffd99a'], [1, '#fff3dc']]
+export const HEAT_GRADIENT = `linear-gradient(90deg,${HEAT_STOPS.map(([at, c]) => `${c} ${at * 100}%`).join()})`
+
+/** Colour at a place of the heat scale, 0 to 1. */
+export function heatAt(e: number): string {
+  const v = Math.min(1, Math.max(0, e)), i = Math.max(1, HEAT_STOPS.findIndex(([at]) => at >= v)), [a, from] = HEAT_STOPS[i - 1], [b, to] = HEAT_STOPS[i]
+  const part = (hex: string, n: number) => parseInt(hex.slice(n, n + 2), 16), k = (v - a) / (b - a)
+  return `#${[1, 3, 5].map((n) => Math.round(part(from, n) + (part(to, n) - part(from, n)) * k).toString(16).padStart(2, '0')).join('')}`
+}

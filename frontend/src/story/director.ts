@@ -8,7 +8,7 @@ import type { CraftShot } from '../stage/engine'
 
 export const STORY_DATE = '2026-10-07' // second highest count of the record, and its picture is packed with the app
 export const OLD_DATE = '2002-08-19' // highest count of the years with MODIS alone
-/** Peat fires in the lowlands of South Sumatra: Terra and Aqua both passed almost overhead, so their pixels are close to nominal size. */
+/** Fires in the lowlands of South Sumatra: Terra and Aqua both passed almost overhead, so their pixels are close to nominal size. */
 export const PLACE = { lon: 104.44, lat: -3.126, km: 5, name: 'South Sumatra' }
 
 const ALL = [...PLATFORMS] as string[]

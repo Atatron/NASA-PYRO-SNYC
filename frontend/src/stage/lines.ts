@@ -1,6 +1,5 @@
 // Lines on the ground with a constant width on screen: region outlines and circles.
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Vector4 } from 'three'
-import { EARTH_KM, add, cross, normalize, scale, toVec, toLonLat } from '../record/geo'
 import { EVERYWHERE, PROJECT_GLSL, layerMaterial, type CameraUniforms } from './space'
 
 const VERTEX = /* glsl */ `${PROJECT_GLSL}
@@ -44,15 +43,6 @@ export function segmentsOf(rings: Rings): Float32Array {
   let k = 0
   for (const r of rings) for (let i = 0; i + 3 < r.length; i += 2) { out.set([r[i], r[i + 1], r[i + 2], r[i + 3]], k); k += 4 }
   return out
-}
-
-/** Circle of `km` around a point, as one ring. */
-export function circleRing(lon: number, lat: number, km: number, steps = 96): number[] {
-  const c = toVec(lon, lat), a = normalize(Math.abs(c[2]) > 0.9 ? cross(c, [1, 0, 0]) : cross(c, [0, 0, 1])), b = cross(c, a), r = km / EARTH_KM
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const t = (i / steps) * 2 * Math.PI
-    return toLonLat(add(scale(c, Math.cos(r)), scale(add(scale(a, Math.cos(t)), scale(b, Math.sin(t))), Math.sin(r))))
-  }).flat()
 }
 
 export function createLines(camera: CameraUniforms, colour: [number, number, number, number], width: number) {

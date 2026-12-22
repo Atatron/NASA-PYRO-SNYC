@@ -7,13 +7,14 @@ export function Flame({ className = 'h-5 w-5' }: { className?: string }) {
   return <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-6 1-9z" /></svg>
 }
 
-/** `over`: lies on top of the globe instead of above the page. */
-export function Header({ over, dataset }: { over: boolean; dataset: string | null }) {
+/** `over`: lies on the picture instead of above the page: clear over the opening, as a bar over the globe and the flat map. */
+export function Header({ over, dataset }: { over: 'opening' | 'instrument' | null; dataset: string | null }) {
   const { page, theme, set } = useApp()
   const here = page === 'story' ? null : workspaceOf(page)
   return (
     <header className={cls('z-[1000] flex h-14 shrink-0 items-stretch gap-1 px-4 lg:gap-3 lg:px-6',
-      over ? 'dark pointer-events-none fixed inset-x-0 top-0 bg-gradient-to-b from-[rgba(5,7,10,.82)] to-transparent text-ink [&>*]:pointer-events-auto' : 'border-b border-line bg-bg')}>
+      over === 'opening' ? 'dark pointer-events-none fixed inset-x-0 top-0 bg-gradient-to-b from-[rgba(5,7,10,.82)] to-transparent text-ink [&>*]:pointer-events-auto'
+        : over ? 'dark fixed inset-x-0 top-0 border-b border-white/15 bg-[rgba(5,7,10,.92)] text-ink' : 'border-b border-line bg-bg')}>
       <button type="button" onClick={() => set({ page: 'story' })} data-testid="brand" aria-label="PyroSync, back to the opening" aria-current={page === 'story' ? 'page' : undefined}
         className="-ml-1 flex items-center gap-2 px-1 hover:opacity-80 active:opacity-60">
         <Flame /><span className="display text-[17px]">PyroSync</span>

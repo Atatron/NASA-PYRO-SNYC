@@ -22,16 +22,6 @@ export interface Daily extends Envelope {
   status_doc: Record<string, string>
   grid_doc: Record<string, string>
 }
-export interface FrameCell { ci: number; cj: number; sensors_detecting: number; by_series: Record<string, number>; frp_max: number | null; frp_sum: number | null; days: number; first: string; last: string }
-export interface Frame extends Envelope {
-  frame: { date: string; mode_days: number; start: string; end: string; label: string; utc_interval: [string, string] }
-  grid_size: number
-  cells: FrameCell[]
-  cells_total: number
-  truncated: boolean
-  summary: Record<string, { detections: number; cells: number; frp_sum: number | null; frp_max: number | null; day: number; night: number }>
-  union: { cells: number; definition: string }
-}
 export interface ObsRecord {
   rid: number; acq_date: string; acq_hhmm: string; acq_time_utc: string; lat: number; lon: number; instrument: string; platform: string; series: string
   source_product: string; stream: string; version: string | null; conf_raw: string; conf_cat: string; frp: number | null; daynight: string | null
@@ -55,13 +45,9 @@ export interface MonthRow { year: number; month: number; label: string; days_in_
 export interface History extends Envelope { months: MonthRow[]; years: (Omit<MonthRow, 'month' | 'label' | 'days_in_month'> & { days_in_year: number })[]; series_labels: Record<string, string>; notes: string[] }
 export interface Week { iso_year: number; iso_week: number; start: string; days_in_range: number; days_known: number; value: number; partial: boolean; coverage_complete: boolean; sum_daily_cells?: number; distinct_cells?: number; n_weeks_in_iso_year: number }
 export interface Weeks extends Envelope { weeks: Week[]; iso_note: string; series_label: string }
-export interface Rankings extends Envelope { top_days: { date: string; value: number; rank: number }[]; top_weeks: (Week & { rank: number })[]; note: string; series_label: string }
 export interface Compare extends Envelope { year: number; reference_year: number; months: { month: number; matched_days: number; value: number; ref_value: number; difference: number; ratio: number | null }[]; totals: { value: number; ref_value: number; matched_days: number; ratio: number | null }; notes: string[] }
-export interface Baseline extends Envelope { eligibility: { eligible: boolean; reason: string | null; config: Record<string, number>; rule_note: string; years: unknown[] }; days: { date: string; eligible: boolean; n: number; eligible_years: number[]; median?: number; p_low?: number; p_high?: number; value: number | null; flag: string | null }[]; flags: unknown[]; notes: string[] }
 export interface Period { start: string; end: string; duration_days: number; values: number[]; thresholds: number[]; peak: number; peak_date: string; total: number; coverage_notes: string[]; series: string; series_label: string; metric: string; unit: string; threshold_label: string; reason: string; label: string }
 export interface Elevated extends Envelope { rule: { min_consecutive_days: number; min_activity: number; threshold: Record<string, unknown> & { label?: string; description?: string; value?: number }; missing_days: string; status: string }; unavailable: string | null; periods: Period[]; unknown_coverage_days: number; disclaimer: string; series_label: string }
-export interface ImageryLayer { id: string; label: string; platform: string; format: string; tile_matrix_set: string; max_native_zoom: number; ranges: [string, string][]; url_template: string }
-export interface Imagery { layers: ImageryLayer[]; domain_source: string; domain_checked: string; acknowledgement: string; notes: string[]; warning?: string }
 
 // ---- fetch with cache + cancellation ----
 const cache = new Map<string, unknown>()
@@ -117,6 +103,10 @@ function toStore(url: string, body: string) {
   caches.open(key).then((c) => c.put(url, new Response(body, { headers: { 'content-type': 'application/json' } }))).catch(() => {})
 }
 
+let sendAreaAgain: ((url: string) => Promise<boolean>) | null = null
+/** `f` hands a drawn area to a server that does not know it (another instance, or one that slept); true: ask again. */
+export function onUnknownArea(f: (url: string) => Promise<boolean>): void { sendAreaAgain = f }
+
 export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = false): Promise<T> {
   if (cache.has(url)) return cache.get(url) as T
   let p = inflight.get(url) as Promise<T> | undefined
@@ -125,7 +115,8 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
     p = (async () => {
       const stored = await fromStore<T>(url)
       if (stored !== undefined) return stored
-      const r = await fetch(url)
+      let r = await fetch(url)
+      if (r.status === 422 && url.includes('aoi=custom') && (await sendAreaAgain?.(url).catch(() => false))) r = await fetch(url)
       if (!r.ok) {
         let msg = `${r.status} ${r.statusText}`
         try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* not JSON */ }
@@ -144,10 +135,6 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
     signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
     p!.then(res, rej)
   })
-}
-
-export function prefetch(url: string) {
-  getJSON(url, undefined, true).catch(() => {}) // background: not shown on the loading bar
 }
 
 export function clearCache() { cache.clear() } // memory only; stored answers are keyed by revision
