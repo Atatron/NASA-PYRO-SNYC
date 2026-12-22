@@ -4,6 +4,7 @@ import { Matrix4, Mesh, Group, NoBlending, RawShaderMaterial, Vector3, GLSL3, Do
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { download } from '../net'
 import { dot, type Vec3 } from '../record/geo'
 import type { CraftFrame, Platform } from '../record/orbit'
 import { PROJECT_GLSL, type CameraUniforms } from './space'
@@ -103,7 +104,7 @@ function loadModel(name: string) {
   if (!p) {
     const loader = new GLTFLoader()
     loader.setMeshoptDecoder(MeshoptDecoder)
-    p = loader.loadAsync(`/craft/${name}.glb`).then((g) => {
+    p = download(`/craft/${name}.glb`, { heavy: true }).then((r) => r.body.arrayBuffer()).then((b) => loader.parseAsync(b, '')).then((g) => {
       const parts: { geometry: BufferGeometry; local: Matrix4; surface: string }[] = []
       g.scene.updateMatrixWorld(true)
       g.scene.traverse((o) => { if (o instanceof Mesh) parts.push({ geometry: toCreasedNormals(o.geometry, 0.6), // the files carry positions only

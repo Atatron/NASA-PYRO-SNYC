@@ -3,6 +3,7 @@
 import { decodeDay, decodePasses, gunzip, passesOn, readMonthIndex, type Manifest, type MonthIndex, type PassTable } from './format'
 import { EMPTY, toInstances, type Instances } from './frame'
 import type { Pass, Platform } from './orbit'
+import { download } from '../net'
 
 export type Request =
   | { id: number; type: 'open'; base: string; manifest: Manifest }
@@ -16,35 +17,42 @@ const HEADER_BYTES = 5 + 31 * 8 // longest header: 31 days
 let base = ''
 let manifest: Manifest | null = null
 let passTable: Promise<PassTable | null> = Promise.resolve(null)
-const files = new Map<string, Promise<Bytes>>()
+const files = new Map<string, Bytes>()
+const coming = new Map<string, Promise<void>>()
 const indexes = new Map<string, Promise<MonthIndex>>()
 
 const urlOf = (path: string) => `${base}${path}?v=${manifest?.build ?? ''}`
 
-async function whole(path: string): Promise<Bytes> {
-  const r = await fetch(urlOf(path))
+async function whole(path: string, heavy = false): Promise<Bytes> {
+  const r = await download(urlOf(path), { heavy })
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
-  return new Uint8Array(await r.arrayBuffer())
+  return new Uint8Array(await r.body.arrayBuffer())
 }
 
-function monthFile(key: string): Promise<Bytes> {
-  const f = files.get(key) ?? whole(`months/${key}.bin`)
-  f.catch(() => files.delete(key)) // a failed download can be tried again
+function keep(key: string, month: Bytes): void {
   files.delete(key)
-  files.set(key, f) // most recently used last
+  files.set(key, month) // most recently used last
   for (const old of files.keys()) { if (files.size <= MONTHS_KEPT) break; files.delete(old) }
-  return f
 }
 
-/** Bytes `from`..`to` of a month file: from memory when it is there, else by range request. */
+function warm(key: string): Promise<void> {
+  const there = files.get(key), p = coming.get(key)
+  if (there) { keep(key, there); return Promise.resolve() }
+  if (p) return p
+  const next = whole(`months/${key}.bin`, true).then((b) => keep(key, b)).finally(() => coming.delete(key)) // a failed download can be tried again
+  coming.set(key, next)
+  return next
+}
+
+/** Bytes `from`..`to` of a month file: from memory when it is there, else by range request. A month still on its way is not waited for. */
 async function part(key: string, from: number, to: number): Promise<Bytes> {
   const f = files.get(key)
-  if (f) return (await f).slice(from, to)
-  const r = await fetch(urlOf(`months/${key}.bin`), { headers: { Range: `bytes=${from}-${to - 1}` } })
+  if (f) return f.slice(from, to)
+  const r = await download(urlOf(`months/${key}.bin`), { headers: { Range: `bytes=${from}-${to - 1}` } })
   if (!r.ok) throw new Error(`months/${key}.bin: ${r.status}`)
-  const body = new Uint8Array(await r.arrayBuffer())
+  const body = new Uint8Array(await r.body.arrayBuffer())
   if (r.status === 206) return body
-  files.set(key, Promise.resolve(body)) // the server ignored the range and sent everything
+  keep(key, body) // the server ignored the range and sent everything
   return body.slice(from, to)
 }
 
@@ -85,7 +93,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       return
     }
     if (q.type === 'warm') {
-      await monthFile(q.month)
+      await warm(q.month)
       self.postMessage({ id: q.id, ok: true } satisfies Reply)
       return
     }

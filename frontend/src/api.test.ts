@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getJSON } from './api'
+import { getJSON, reasonOf } from './api'
 
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers })
 let answers: Response[] = []
@@ -29,5 +29,13 @@ describe('a question to a busy server', () => {
     await expect(getJSON('/api/c')).rejects.toThrow('no archive')
     await expect(getJSON('/api/d')).rejects.toThrow('no key')
     expect(asked).toHaveBeenCalledTimes(2)
+  })
+  it('is asked once more when its answer breaks off on the way', async () => {
+    const broken = () => new Response(new ReadableStream({ pull(c) { c.error(new TypeError('network error')) } }))
+    answers = [broken(), answer(200, { n: 2 }), broken(), answer(422, { detail: 'no such area' }), broken(), broken()]
+    expect(await getJSON('/api/e')).toEqual({ n: 2 })
+    await expect(getJSON('/api/f')).rejects.toThrow('no such area')
+    await expect(getJSON('/api/g')).rejects.toThrow(reasonOf(0))
+    expect(asked).toHaveBeenCalledTimes(6)
   })
 })

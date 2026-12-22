@@ -3,6 +3,7 @@
 import type { ObsRecord, Observations } from '../api'
 import type { AreaTest, PairTest } from '../fusion'
 import { getJSON } from '../api'
+import { download } from '../net'
 import type { Finished } from './answers'
 import { decodeDaily, decodePasses, decodePulse, gunzip, type DailyTotals, type DayColumns, type Manifest, type PassTable, type Pulse } from './format'
 import type { ClimateTable } from './climate'
@@ -16,12 +17,13 @@ const DAYS_KEPT = 90
 
 export interface Outline { id: string; name: string; kind: 'country' | 'province' | string; km2: number; bbox: [number, number, number, number]; rings: number[][] }
 
-async function file(path: string, version = ''): Promise<Response> {
-  const r = await fetch(`${RECORD_BASE}${path}${version && `?v=${version}`}`)
+async function file(path: string, version = ''): Promise<Blob> {
+  const r = await download(`${RECORD_BASE}${path}${version && `?v=${version}`}`)
   // single-page hosts answer unknown paths with index.html, so the type is checked as well as the status
-  if (!r.ok || (r.headers.get('content-type') ?? '').includes('text/html')) throw new Error(`Record file ${path} is not available`)
-  return r
+  if (!r.ok || r.type.includes('text/html')) throw new Error(`Record file ${path} is not available`)
+  return r.body
 }
+const json = async <T,>(path: string, version = '') => JSON.parse(await (await file(path, version)).text()) as T
 const packed = async (path: string) => gunzip(new Uint8Array(await (await file(path, (await loadManifest()).build)).arrayBuffer()))
 
 /** Runs `load` once and keeps the promise; a failure is forgotten so that the next call tries again. */
@@ -33,17 +35,17 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   }
 }
 
-export const loadManifest = once(async () => (await file('manifest.json')).json() as Promise<Manifest>)
+export const loadManifest = once(() => json<Manifest>('manifest.json'))
 export const loadPasses = once(async (): Promise<PassTable> => decodePasses(await packed('passes.bin'), PLATFORMS))
 export const loadPulse = once(async (): Promise<Pulse> => { const m = await loadManifest(); return decodePulse(await packed('pulse.bin'), m.pulse) })
 export const loadOutlines = once(async (): Promise<Outline[]> => {
-  const pack = (await (await file('regions.json', (await loadManifest()).build)).json()) as { per_degree: number; regions: Outline[] }
+  const pack = await json<{ per_degree: number; regions: Outline[] }>('regions.json', (await loadManifest()).build)
   return pack.regions.map((r) => ({ ...r, rings: r.rings.map((ring) => decodeRing(ring, pack.per_degree)) }))
 })
 /** Borders between provinces, each as one line. Coasts are drawn from the outline of the country. */
 export const loadBorders = once(async () => sharedBorders((await loadOutlines()).filter((o) => o.kind === 'province').map((o) => o.rings)))
 
-export const loadClimate = once(async () => (await (await file('climate.json', (await loadManifest()).build)).json()) as ClimateTable)
+export const loadClimate = once(async () => json<ClimateTable>('climate.json', (await loadManifest()).build))
 
 /** `once` for every area. */
 function perArea<T>(load: (region: string) => Promise<T>): (region: string) => Promise<T> {
