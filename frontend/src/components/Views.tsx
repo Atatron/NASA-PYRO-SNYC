@@ -11,7 +11,7 @@ export function Views() {
     insights: [
       { id: 'tracker', label: 'This season', here: s.page === 'insights' && v.insView === 'tracker', open: () => { v.set({ insView: 'tracker' }); s.set({ page: 'insights' }) } },
       { id: 'history', label: 'Past years', here: s.page === 'history', open: () => s.set({ page: 'history' }) },
-      { id: 'climate', label: 'El Niño and the Indian Ocean', here: s.page === 'insights' && v.insView === 'climate', open: () => { v.set({ insView: 'climate' }); s.set({ page: 'insights' }) } },
+      { id: 'climate', label: 'Oceans', here: s.page === 'insights' && v.insView === 'climate', open: () => { v.set({ insView: 'climate' }); s.set({ page: 'insights' }) } },
     ],
     harmonization: [
       { id: 'audit', label: 'One scale', here: s.page === 'harmonization', open: () => s.set({ page: 'harmonization' }) },

@@ -369,6 +369,13 @@ def fusion_series(request: Request, agg: Literal["day", "month", "year"] = "mont
     return fusion.series(F(request), agg)
 
 
+@app.get("/api/fusion/left-out")
+def fusion_left_out(request: Request):
+    """The test without Aqua, day by day: observed Aqua totals and the estimate from the other satellites (2.0)."""
+    from . import fusion
+    return fusion.left_out(F(request))
+
+
 @app.get("/api/fusion/map")
 def fusion_map(request: Request, date_: date = Query(alias="date"), mode: int = 1, bbox: str | None = None, limit: int = 30000):
     from . import fusion

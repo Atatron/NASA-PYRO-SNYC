@@ -44,7 +44,7 @@ describe('seasons', () => {
 })
 
 describe('finding', () => {
-  const say = (perDay: Record<number, number>, asOf = '2008-10-31') => finding(standing(seasons(START, make(perDay), asOf), 2008), '31 October', 'detections')
+  const say = (perDay: Record<number, number>, asOf = '2008-10-31', date: string | null = '31 October') => finding(standing(seasons(START, make(perDay), asOf), 2008), date, 'detections')
   it('names the years that had more', () => {
     expect(say({ 2008: 9 })).toBe('No other year had as many detections by 31 October as 2008.')
     expect(say({ 2008: 9, 2003: 10 })).toBe('By 31 October, only 2003 had more detections than 2008.')

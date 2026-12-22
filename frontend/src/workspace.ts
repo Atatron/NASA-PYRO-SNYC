@@ -28,6 +28,7 @@ export function openWorkspace(w: (typeof WORKSPACES)[number]): Partial<AppState>
 
 interface ViewState {
   insView: 'tracker' | 'climate' // page=insights shows the season tracker or the climate (ENSO / IOD) view
+  year: number | null // the year that Insights is about; null: the last one of the record
   wbView: 'series' | 'records' // page=workbench shows the sensor workbench or the source records
   stage: 'default' | 'theater' | 'fullscreen' // size of the flat map (UI only, not in the URL)
   noGlobe: string | null // why the globe cannot be drawn here
@@ -36,6 +37,7 @@ interface ViewState {
 
 export const useView = create<ViewState>((set) => ({
   insView: 'tracker',
+  year: null,
   wbView: 'series',
   stage: 'default',
   noGlobe: null,

@@ -17,6 +17,7 @@ export interface Season {
   last: number // slot of the last day with a record
   total: number
   toDate: number // total up to the calendar date asked for
+  known: number // days with a record
   complete: boolean
 }
 
@@ -34,7 +35,7 @@ export function seasons(start: ISODate, values: ArrayLike<number>, asOf: ISODate
       }
       sums[slot] = sum
     }
-    return { year: r.year, sums, last, total: sum, toDate: sums[at], complete: known / r.days >= COMPLETE }
+    return { year: r.year, sums, last, total: sum, toDate: sums[at], known, complete: known / r.days >= COMPLETE }
   })
 }
 
@@ -51,15 +52,15 @@ export function standing(all: Season[], year: number): Standing | null {
 export const ordinal = (n: number): string => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
 const list = (years: number[]) => { const y = [...years].sort((a, b) => a - b); return y.length < 2 ? String(y[0]) : `${y.slice(0, -1).join(', ')} and ${y.at(-1)}` }
 
-/** What the comparison shows, as one sentence. Null when there are too few complete years to say anything. */
-export function finding(s: Standing | null, date: string, noun: string): string | null {
+/** What the comparison shows, as one sentence. `date` is null when whole years are compared. Null when there are too few complete years to say anything. */
+export function finding(s: Standing | null, date: string | null, noun: string): string | null {
   if (!s || s.others.length < FEWEST_YEARS) return null
-  const year = s.focus.year, above = s.above.map((x) => x.year), below = s.below.map((x) => x.year)
-  if (!above.length) return `No other year had as many ${noun} by ${date} as ${year}.`
-  if (above.length <= 3) return `By ${date}, only ${list(above)} had more ${noun} than ${year}.`
-  if (!below.length) return `Every other year had more ${noun} by ${date} than ${year}.`
-  if (below.length <= 2) return `By ${date}, only ${list(below)} had fewer ${noun} than ${year}.`
-  return `By ${date}, ${year} ranks ${ordinal(above.length + 1)} of ${s.others.length + 1} years for ${noun}.`
+  const year = s.focus.year, above = s.above.map((x) => x.year), below = s.below.map((x) => x.year), by = date ? ` by ${date}` : '', only = date ? `By ${date}, only` : 'Only'
+  if (!above.length) return `No other year had as many ${noun}${by} as ${year}.`
+  if (above.length <= 3) return `${only} ${list(above)} had more ${noun} than ${year}.`
+  if (!below.length) return `Every other year had more ${noun}${by} than ${year}.`
+  if (below.length <= 2) return `${only} ${list(below)} had fewer ${noun} than ${year}.`
+  return `${date ? `By ${date}, ` : ''}${year} ranks ${ordinal(above.length + 1)} of ${s.others.length + 1} years for ${noun}.`
 }
 
 /** Rank of one day among all days with a known value; 1 is the highest. */

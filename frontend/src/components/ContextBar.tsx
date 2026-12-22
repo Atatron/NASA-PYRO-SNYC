@@ -4,6 +4,7 @@ import type { Inventory, Region } from '../api'
 import { shortName } from '../globe/area'
 import { useApp, type Metric, type Page } from '../state'
 import { SERIES_SHORT, cls } from '../util'
+import { useView } from '../workspace'
 import { AreaOptions, chooseArea } from './AreaSelect'
 import { ExportMenu } from './ExportMenu'
 import { FilterPanel, changedFilters } from './FilterPanel'
@@ -13,15 +14,15 @@ import { Icon } from './ui'
 
 type Setting = 'series' | 'metric' | 'range'
 const READS: Record<Page, Setting[]> = {
-  story: [], explore: ['range', 'series', 'metric'], calendar: ['series', 'metric'], insights: ['series'], history: ['range', 'series', 'metric'],
-  harmonization: ['range'], workbench: ['range'], data: ['range'],
+  story: [], explore: ['range', 'series', 'metric'], calendar: ['series', 'metric'], insights: ['series'], history: ['series'],
+  harmonization: [], workbench: ['range'], data: ['range'],
 }
 const METRICS: Record<Metric, string> = { detections: 'Detections per day', cells: 'Occupied cells per day', frp_sum: 'Fire power per day, summed (MW)', frp_max: 'Strongest fire of the day (MW)', frp_mean: 'Mean fire power (MW)' }
 const SERIES_NAME: Record<string, string> = { ...SERIES_SHORT, FUSED: 'Harmonized, all satellites', MODIS: 'MODIS, Terra and Aqua', UNION: 'Any chosen sensor' }
 const SERIES_OF: Record<string, string> = { Terra: 'MODIS', Aqua: 'MODIS', N20: 'VIIRS_N20', N21: 'VIIRS_N21', SNPP: 'VIIRS_SNPP' }
 
 function SeriesPick({ cells }: { cells: boolean }) {
-  const { series, platforms, set } = useApp(), has = new Set(platforms.map((p) => SERIES_OF[p])), sensors = ['MODIS', 'VIIRS_SNPP', 'VIIRS_N20', 'VIIRS_N21'].filter((x) => has.has(x))
+  const { series: chosen, platforms, set } = useApp(), series = !cells && chosen === 'UNION' ? 'FUSED' : chosen, has = new Set(platforms.map((p) => SERIES_OF[p])), sensors = ['MODIS', 'VIIRS_SNPP', 'VIIRS_N20', 'VIIRS_N21'].filter((x) => has.has(x))
   return (
     <Pick label="Sensor or series" testid="series-select" text={SERIES_NAME[series] ?? series} value={series} onChange={(v) => set({ series: v, ...(v === 'FUSED' ? { metric: 'detections' } : v === 'UNION' ? { metric: 'cells' } : {}) })}>
       <option value="FUSED">{SERIES_NAME.FUSED}</option>
@@ -32,14 +33,14 @@ function SeriesPick({ cells }: { cells: boolean }) {
   )
 }
 
-function MetricPick() {
+export function MetricPick() {
   const { series, metric, set } = useApp()
   const choose = (v: string) => { const m = v as Metric; set({ metric: m, ...((series === 'UNION' && m !== 'cells') || (series === 'FUSED' && m !== 'detections') ? { series: 'MODIS' } : {}) }) }
   return <Pick label="Measure" testid="metric-select" text={METRICS[metric]} value={metric} onChange={choose}>{(Object.keys(METRICS) as Metric[]).map((m) => <option key={m} value={m}>{METRICS[m]}</option>)}</Pick>
 }
 
 export function ContextBar({ regions, inventory }: { regions: Region[]; inventory?: Inventory | null }) {
-  const s = useApp(), reads = READS[s.page], [open, setOpen] = useState<'filters' | 'export' | null>(null), wrap = useRef<HTMLDivElement>(null)
+  const s = useApp(), records = useView((v) => v.wbView === 'records'), reads = s.page === 'workbench' && records ? [] : READS[s.page], [open, setOpen] = useState<'filters' | 'export' | null>(null), wrap = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const h = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(null) }
     document.addEventListener('mousedown', h)

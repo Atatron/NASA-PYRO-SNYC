@@ -26,7 +26,7 @@
 
 /* Dark is the default because the subject is: the Earth from orbit, and fires that glow. The light theme serves long
    reading, print and bright rooms. Heat colours are used for fire data only, satellite colours for satellites only. */
-:root {
+:root, .briefing-sheet {
   --c-bg: #f3f4f6;
   --c-panel: #ffffff;
   --c-raised: #ffffff;
@@ -106,6 +106,10 @@ textarea.field { height: auto; padding: .375rem .625rem; }
 .pick { position: relative; display: inline-flex; align-items: center; gap: .4rem; max-width: 100%; min-height: 2.25rem; padding: 0 .5rem; border: 1px solid transparent; border-radius: var(--radius-md); transition: border-color .12s, background-color .12s; }
 .pick:hover { border-color: var(--c-edge); background: var(--c-hover); }
 .pick:active { background: var(--c-line); }
+/* A choice inside a headline: the word itself, underlined */
+.pick-word { position: relative; display: inline-flex; align-items: baseline; gap: .12em; white-space: nowrap; border-bottom: .055em solid var(--c-edge); transition: border-color .12s; }
+.pick-word:hover, .pick-word:has(:focus-visible) { border-color: var(--c-ink); }
+.pick-word:has(:focus-visible) { outline: 2px solid var(--c-ink); outline-offset: 3px; }
 .pick:has(:focus-visible) { outline: 2px solid var(--c-ink); outline-offset: 1px; }
 /* Views of one workspace: a line of links, the open one underlined */
 .views { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }

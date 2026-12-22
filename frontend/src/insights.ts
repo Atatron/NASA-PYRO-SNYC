@@ -167,8 +167,8 @@ export interface CompareRow {
 export interface CompareRes extends Disclaimed { series_label: string; rows: CompareRow[]; as_of: string; notes: string[] }
 export interface NowRes extends Disclaimed {
   available: boolean; detail?: string; series_label: string; source: string; aoi: string; window: { start: string; end: string; days: number }
-  days: (Partial<Score> & { date: string; nrt_detections: number; reference_years: number; state: string; z: number | null; band: string | null })[]
-  total: number; window_score: (Score & { higher_than_years: number; n_years: number; sentence: string }) | null
+  days: (Partial<Score> & { date: string; nrt_detections: number | null; reference_years: number; state: string; z: number | null; band: string | null })[]
+  total: number | null; days_with_record: number; window_score: (Score & { days: number; higher_than_years: number; n_years: number; sentence: string }) | null
   reference_windows: { year: number; total: number }[]; climate_now: ClimateLatest
   counts: { rows_fetched: number; rejected_rows: number; outside_aoi: number; filtered_out: number }; notes: string[]
 }

@@ -14,7 +14,9 @@ Files (all little-endian):
 * daily/<region>.bin       gzip: u16 detections[5 platforms][days], u8 known-platform bitmask[days], f32 fused[days];
 * pulse.bin                gzip: MODIS detections per 0.1 degree cell and month (sparse), for the record time-lapse;
 * regions.json             simplified outlines for drawing only (statistics use the full-resolution boundaries), with areas;
-* climate.json             ONI and DMI per year with the phase of the dry season, and where the tables come from.
+* climate.json             ONI and DMI per year with the phase of the dry season, and where the tables come from;
+* tests/<region>.bin       gzip JSON: how well the harmonized scale holds in this area (`fusion.report`, `left_out`, `regional`);
+* tests/pair.bin           gzip JSON: one finished comparison of S-NPP with Aqua, fire by fire and per day.
 
 Coordinates are stored in steps of 1/1300 degree of longitude and 1/3400 degree of latitude (about 85 m x 33 m, well inside
 one 375 m pixel). The steps divide every 0.01 degree cell evenly and values are rounded down, so a detection stays in the
@@ -196,6 +198,62 @@ def write_daily(out: Path, first: date, last: date, region_ids: list[str], log=l
     return info
 
 
+# The parts of the fusion report that a reader sees. The rest repeats the request or another part of the report.
+REPORT_KEYS = ("method_version", "gate_version", "aoi", "record", "reference", "reference_available", "reference_doc", "equation", "coefficients",
+               "eligible", "eligibility_rule", "pairs", "gate", "coverage")
+TEST_GRID, TEST_DAYS = 1.0, 20  # size of the checked cells in degrees, and the days with fire that a cell needs
+
+
+def _six(x):
+    """Six significant digits are more than any figure shows, and they halve the files."""
+    if isinstance(x, float):
+        return float(f"{x:.6g}")
+    if isinstance(x, dict):
+        return {k: _six(v) for k, v in x.items()}
+    return [_six(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
+def _write_json(path: Path, body: dict) -> int:
+    text = json.dumps(_six(body), ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=str)
+    blob = gzip.compress(text.encode("utf-8"), 9, mtime=0)
+    path.write_bytes(blob)
+    return len(blob)
+
+
+def write_tests(out: Path, first: date, last: date, region_ids: list[str], log=lambda _m: None) -> dict[str, int]:
+    """The test of the harmonized scale for every packed area, as the API gives it for the default filters."""
+    (out / "tests").mkdir(parents=True, exist_ok=True)
+    sizes = {}
+    for rid in region_ids:
+        f = Q.Filters(start=first, end=last, aoi=f"region:{rid}")
+        full = fusion.report(f)
+        eff = {k: v for k, v in full["effective"].items() if k not in ("local_gate", "national_gate")}
+        checked = {k: v for k, v in full["validation"].items() if k != "gate"}
+        body = {"report": {**{k: full[k] for k in REPORT_KEYS}, "validation": checked, "effective": eff},
+                "left_out": fusion.left_out(f), "regions": fusion.regional(f, TEST_GRID, TEST_DAYS)}
+        sizes[rid] = _write_json(out / "tests" / f"{rid}.bin", body)
+        log(f"  test {rid}: {sizes[rid] / 1e3:.0f} KB")
+    return sizes
+
+
+def write_pair(out: Path, region: str = "indonesia") -> int | None:
+    """One comparison of two satellites, finished in advance: it takes the server up to a minute. None when the record lacks one of them."""
+    from . import aggregate, calibration, harmonize
+    records = fusion.platform_records()
+    if not {"Aqua", "SNPP"} <= records.keys():
+        return None
+    start, end = max(records["Aqua"][0], records["SNPP"][0]), min(records["Aqua"][1], records["SNPP"][1])
+    if start > end:
+        return None
+    f, cfg = Q.Filters(start=start, end=end, aoi=f"region:{region}"), harmonize.HarmonizeConfig()
+    core = calibration.core(f, cfg)
+    run = harmonize.harmonize(f, cfg)
+    stage3 = {k: v for k, v in run["stage3"].items() if k != "daily_test"}
+    body = {"run": {**run, "stage3": stage3}, "errors": calibration.error_cells(core, 0.5, 20), "daily": aggregate.report(f, cfg, core)}
+    (out / "tests").mkdir(parents=True, exist_ok=True)
+    return _write_json(out / "tests" / "pair.bin", body)
+
+
 def write_pulse(out: Path, first: date, last: date) -> dict:
     """MODIS detections per 0.1 degree cell and month. One instrument type only, so months are counted alike."""
     months = _month_starts(first, last)
@@ -243,7 +301,7 @@ def _fingerprint(out: Path) -> str:
     """Short hash over all pack files. The client adds it to every URL, so the files can be cached for good."""
     h = hashlib.sha256()
     single = [out / n for n in ("pulse.bin", "regions.json", "climate.json", "passes.bin")]
-    for path in sorted([*out.glob("months/*.bin"), *out.glob("daily/*.bin"), *(p for p in single if p.exists())]):
+    for path in sorted([*out.glob("months/*.bin"), *out.glob("daily/*.bin"), *out.glob("tests/*.bin"), *(p for p in single if p.exists())]):
         h.update(path.name.encode())
         h.update(path.read_bytes())
     return h.hexdigest()[:12]
@@ -263,14 +321,18 @@ def build(out: Path, log=lambda _m: None) -> dict:
         raise ValueError("no data imported")
     first, last = (date.fromisoformat(d) for d in inv["date_range"])
     if out.exists():
-        for name in ("months", "daily"):
+        for name in ("months", "daily", "tests"):
             shutil.rmtree(out / name, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     groups, provinces = _region_index()
     log("detections")
     months = write_months(out, first, last, log)
     log("daily totals and fused values")
-    daily = write_daily(out, first, last, [g for g, _ in groups] + [p for p, _ in provinces], log)
+    region_ids = [g for g, _ in groups] + [p for p, _ in provinces]
+    daily = write_daily(out, first, last, region_ids, log)
+    log("tests of the harmonized scale")
+    write_tests(out, first, last, region_ids, log)
+    write_pair(out)
     pulse = write_pulse(out, first, last)
     regions_bytes = write_regions(out)
     write_climate(out, first, last)

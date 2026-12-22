@@ -27,6 +27,8 @@ from .query import Filters
 NRT_SOURCE = {"MODIS": ("MODIS_NRT", "MODIS"), "VIIRS_SNPP": ("VIIRS_SNPP_NRT", "VIIRS"),
               "VIIRS_N20": ("VIIRS_NOAA20_NRT", "VIIRS"), "VIIRS_N21": ("VIIRS_NOAA21_NRT", "VIIRS")}
 NOW_DAYS = 10
+MIN_DAYS = 3             # whole days with a record that the window needs before it is compared
+WIDER_DEG = 10.0         # how far around the area a day without rows is checked for any sign of the satellite
 CACHE_SECONDS = 1800
 _cache: dict[tuple, tuple[float, list[dict]]] = {}
 _lock = threading.Lock()
@@ -58,6 +60,23 @@ def _fetch_rows(source: str, bbox, start: date, end: date, client: httpx.Client 
     with _lock:
         _cache[ck] = (time.time(), rows)
     return rows
+
+
+def _days_seen(rows: list[dict], instrument: str, plats: set[str]) -> set[str]:
+    """Dates on which one of the satellites reported anything at all."""
+    seen = set()
+    for r in rows:
+        try:
+            if N.platform_for(instrument, r.get("satellite", "")) in plats:
+                seen.add(N.parse_acq_date(r.get("acq_date", "")).isoformat())
+        except N.RowError:
+            continue
+    return seen
+
+
+def _wider(b: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    w, s, e, n = b
+    return max(-180.0, w - WIDER_DEG), max(-90.0, s - WIDER_DEG), min(180.0, e + WIDER_DEG), min(90.0, n + WIDER_DEG)
 
 
 def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.Client | None = None, today: date | None = None) -> dict:
@@ -108,6 +127,13 @@ def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.
             continue
         if o.acq_date in counts:
             counts[o.acq_date] += 1
+    # FIRMS answers an outage and a day without fire with the same empty file. A day counts as zero only when the satellite
+    # reported something in the wider surroundings; otherwise there is no record of it.
+    seen = _days_seen(raw, instrument, plats)
+    if any(d.isoformat() not in seen for d in counts):
+        seen |= _days_seen(_fetch_rows(source, _wider(bbox), start, end, client), instrument, plats)
+    reported = [d for d in counts if d.isoformat() in seen]
+    whole = [d for d in reported if d < end]        # today's overpasses are not all in yet
     # history for scoring (archive, same AOI/filters/series)
     hf = f.model_copy(update={"end": min(f.end, end)})
     h, dates, vals = _history(hf, series, "detections")
@@ -129,35 +155,39 @@ def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.
             if len(known) >= 0.8 * len(win):
                 used += 1
                 refs.extend(known)
-        rec = {"date": d.isoformat(), "nrt_detections": x, "reference_years": used}
-        if used >= MIN_YEARS:
+        rec = {"date": d.isoformat(), "nrt_detections": x if d in reported else None, "reference_years": used}
+        if d not in reported:
+            rec.update(state="no record", z=None, band=None)
+        elif d not in whole:
+            rec.update(state="incomplete", z=None, band=None)
+        elif used >= MIN_YEARS:
             rec.update(_finish(robust_score(x, refs), ANOMALY_FLOOR["day"], x, refs), state="scored")
         else:
             rec.update(state="insufficient history", z=None, band=None)
         out_days.append(rec)
-    total = sum(counts.values())
-    scored = [r for r in out_days if r.get("z") is not None]
+    total = sum(counts[d] for d in reported) if reported else None
     week_refs = []
     for y in elig:
         if y >= end.year:
             continue
         try:
-            a = start.replace(year=y); b = end.replace(year=y)
+            win = [by.get(d.replace(year=y + d.year - end.year)) for d in whole]
         except ValueError:
             continue
-        win = [by.get(a + timedelta(days=k)) for k in range((b - a).days + 1)]
-        if all(v is not None for v in win):
+        if win and all(v is not None for v in win):
             week_refs.append({"year": y, "total": float(sum(win))})
     window = None
-    if len(week_refs) >= MIN_YEARS:
+    if len(week_refs) >= MIN_YEARS and len(whole) >= MIN_DAYS:
         refs = [r["total"] for r in week_refs]
-        window = _finish(robust_score(total, refs), ANOMALY_FLOOR["week"], total, refs)
+        value = sum(counts[d] for d in whole)
+        window = _finish(robust_score(value, refs), ANOMALY_FLOOR["week"], value, refs)
+        window["days"] = len(whole)
         window["higher_than_years"] = sum(1 for v in refs if v < total)
         window["n_years"] = len(refs)
-        window["sentence"] = (f"{total} NRT detections in the last {days} days, more than in {window['higher_than_years']} of {len(refs)} "
-                              f"past years for the same dates (median {np.median(refs):g}).")
+        window["sentence"] = (f"{value} NRT detections on {len(whole)} days since {start.isoformat()}, more than in {window['higher_than_years']} "
+                              f"of {len(refs)} past years for the same dates (median {np.median(refs):g}).")
     return {"available": True, "series": series, "series_label": N.SERIES_LABEL[series], "source": source, "aoi": A.describe(f.aoi)["name"],
-            "window": {"start": start.isoformat(), "end": end.isoformat(), "days": days}, "days": out_days, "total": total,
+            "window": {"start": start.isoformat(), "end": end.isoformat(), "days": days}, "days": out_days, "total": total, "days_with_record": len(reported),
             "window_score": window, "reference_windows": week_refs, "climate_now": climate.latest(),
             "counts": {"rows_fetched": len(raw), "rejected_rows": rejected, "outside_aoi": outside, "filtered_out": filtered},
             "method_version": INSIGHTS_VERSION, "disclaimer": DISCLAIMER,
@@ -165,4 +195,5 @@ def now_vs_history(f: Filters, series: str, days: int = NOW_DAYS, client: httpx.
                       "NRT rows are not stored. The history uses the archive with the same AOI, filters and sensor series.",
                       "The FIRMS area files used here may not carry the 'type' column; when it is missing, static sources cannot be "
                       "removed from NRT counts, while the archive history uses the type filter.",
-                      "The most recent day is usually incomplete until all overpasses are processed."]}
+                      "Today is shown but not scored or compared: its overpasses are not all processed yet.",
+                      "A day on which the satellite reported nothing in the wider surroundings either has no record. It is not a zero."]}

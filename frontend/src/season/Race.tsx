@@ -9,11 +9,12 @@ import { MON3, fmtNum } from '../util'
 import { MONTH_SLOT, slotDate, slotOf365, ticks } from './axis'
 
 interface Over { slot: number; year: number; x: number; y: number }
-interface Props { all: Season[]; year: number; usualSeason: Regime['season'] | null; noun: string }
+interface Props { all: Season[]; year: number; usualSeason: Regime['season'] | null; noun: string; months?: string[]; usual?: string }
 
 const kept = <T extends { y: number }>(marks: T[], gap: number): T[] => marks.reduce<T[]>((out, m) => (out.some((o) => Math.abs(o.y - m.y) < gap) ? out : [...out, m]), [])
 
-export function Race({ all, year, usualSeason, noun }: Props) {
+/** `months` and `usual`: the words on the figure, for the briefing in Indonesian. */
+export function Race({ all, year, usualSeason, noun, months = MON3, usual: usualWord = 'usual' }: Props) {
   const [box, width] = useWidth<HTMLDivElement>(), [over, setOver] = useState<Over | null>(null)
   const own = all.find((s) => s.year === year), narrow = width < 640
   const height = narrow ? 360 : 500, right = narrow ? 44 : 84, top = 26, base = height - (narrow ? 26 : 58), plot = Math.max(1, width - right)
@@ -24,10 +25,10 @@ export function Race({ all, year, usualSeason, noun }: Props) {
   const back = useMemo(() => {
     const others = all.filter((s) => s.year !== year), full = others.filter((s) => s.complete)
     const usual = full.length >= 5 ? Array.from({ length: SLOTS }, (_, i) => median(full.map((s) => s.sums[i]))) : null
-    const ends = kept([...(usual ? [{ y: y(usual[SLOTS - 1]), text: 'usual', strong: true }] : []), ...[...others].sort((a, b) => b.total - a.total).map((s) => ({ y: y(s.total), text: String(s.year), strong: false }))], 15)
+    const ends = kept([...(usual ? [{ y: y(usual[SLOTS - 1]), text: usualWord, strong: true }] : []), ...[...others].sort((a, b) => b.total - a.total).map((s) => ({ y: y(s.total), text: String(s.year), strong: false }))], 15)
     return { others, full, usual, ends, paths: others.map((s) => ({ year: s.year, complete: s.complete, d: line(s.sums, s.last) })) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, year, width])
+  }, [all, year, width, usualWord])
 
   if (!own) return null
   const nearest = (slot: number, py: number): number => all.filter((s) => s.last >= slot).reduce((a, b) => (Math.abs(y(b.sums[slot]) - py) < Math.abs(y(a.sums[slot]) - py) ? b : a), own).year
@@ -51,7 +52,7 @@ export function Race({ all, year, usualSeason, noun }: Props) {
           aria-valuetext={`${slotDate(Math.min(slot, own.last))}: ${fmtNum(own.sums[Math.min(slot, own.last)])}${place(Math.min(slot, own.last))} years`} className="block touch-pan-y select-none" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setOver(null)} onKeyDown={keys} onBlur={() => setOver(null)}>
           {ticks(most).map((v) => <g key={v}><line x1={0} x2={plot} y1={y(v)} y2={y(v)} stroke="var(--c-line)" /><text x={0} y={y(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(v)}</text></g>)}
           <line x1={0} x2={plot} y1={base} y2={base} stroke="var(--c-edge)" />
-          {MONTH_SLOT.map((s, i) => (!narrow || i % 2 === 0) && <text key={s} x={x(s)} y={base + 17} fontSize={12} fill="var(--c-muted)">{MON3[i]}</text>)}
+          {MONTH_SLOT.map((s, i) => (!narrow || i % 2 === 0) && <text key={s} x={x(s)} y={base + 17} fontSize={12} fill="var(--c-muted)">{months[i]}</text>)}
           {back.paths.map((p) => <path key={p.year} d={p.d} fill="none" stroke="var(--c-edge)" strokeWidth={1.1} strokeDasharray={p.complete ? undefined : '3 3'} opacity={shown && shown.year !== year ? 0.4 : 0.75} />)}
           {back.usual && <path d={line(back.usual)} fill="none" stroke="var(--c-ink)" strokeWidth={1.5} strokeDasharray="1 4" strokeLinecap="round" />}
           {shown && shown.year !== year && <path d={line(shown.sums, shown.last)} fill="none" stroke="var(--c-ink)" strokeWidth={2} />}

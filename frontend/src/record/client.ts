@@ -1,6 +1,7 @@
 // Access to the static record: manifest, detections per day, daily totals, overpasses, monthly density and outlines.
 // Falls back to the API when the server holds another dataset than the one that was packed (local imports, tests).
 import type { ObsRecord, Observations } from '../api'
+import type { AreaTest, PairTest } from '../fusion'
 import { getJSON } from '../api'
 import { decodeDaily, decodePasses, decodePulse, gunzip, type DailyTotals, type DayColumns, type Manifest, type PassTable, type Pulse } from './format'
 import type { ClimateTable } from './climate'
@@ -43,6 +44,17 @@ export function loadDaily(region: string): Promise<DailyTotals> {
   if (!f) { f = once(async () => { const m = await loadManifest(); return decodeDaily(await packed(`daily/${region}.bin`), m.platforms) }); daily.set(region, f) }
   return f()
 }
+
+// ---- finished tests of the harmonized scale, as the server answers them
+const packedJson = async <T,>(path: string) => JSON.parse(new TextDecoder().decode(await packed(path))) as T
+const tests = new Map<string, () => Promise<AreaTest>>()
+export function loadTest(region: string): Promise<AreaTest> {
+  let f = tests.get(region)
+  if (!f) { f = once(() => packedJson<AreaTest>(`tests/${region}.bin`)); tests.set(region, f) }
+  return f()
+}
+/** The comparison of Suomi NPP with Aqua over Indonesia, worked out in advance: the server needs up to a minute for it. */
+export const loadPair = once(() => packedJson<PairTest>('tests/pair.bin'))
 
 // ---- detections per day, decoded in a worker
 let worker: Worker | null = null

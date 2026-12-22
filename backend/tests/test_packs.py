@@ -152,3 +152,54 @@ def test_context_files_and_restamp(env):
     second = packs.restamp(out)
     assert second != first["build"]
     assert json.loads((out / "manifest.json").read_text(encoding="utf-8")) == {**first, "build": second}
+
+
+def _json(path):
+    return json.loads(gzip.decompress(path.read_bytes()))
+
+
+def test_finished_tests_are_the_answers_of_the_api(env):
+    """SYNTHETIC rows of Aqua and S-NPP: the packed test of an area is the report, the daily test and the cells of the API, to six digits."""
+    from datetime import timedelta
+    from pyrosync import fusion, query as Q
+    days = [(date(2019, 1, 1) + timedelta(days=k)).isoformat() for k in range(4 * 365)]  # three years can be estimated from the years before them, the least the rules ask for
+    aqua = [modis_row(lat=-2.55 + 0.002 * j, lon=112.05, date=d, time="0600", sat="Aqua") for k, d in enumerate(days) for j in range(1 + k % 3)]
+    snpp = [viirs_row(lat=-2.55 + 0.001 * j, lon=112.05, date=d, time="0610", sat="N") for k, d in enumerate(days) for j in range(2 * (1 + k % 3))]
+    write_csv(env / "in" / "MODIS_SP" / "SYNTHETIC_TEST_FIXTURE_modis.csv", MODIS_HDR, aqua)
+    write_csv(env / "in" / "VIIRS_SNPP_SP" / "SYNTHETIC_TEST_FIXTURE_snpp.csv", VIIRS_HDR, snpp)
+    do_import([env / "in"])
+    out = env / "packs"
+    out.mkdir()
+    first, last = date(2019, 1, 1), date.fromisoformat(days[-1])
+    packs.write_tests(out, first, last, ["kalimantan"])
+    f = Q.Filters(start=first, end=last, aoi="region:kalimantan")
+    got, full = _json(out / "tests" / "kalimantan.bin"), fusion.report(f)
+    assert got["report"]["coefficients"] == {k: pytest.approx(v, rel=1e-5) for k, v in full["coefficients"].items()}
+    assert got["report"]["gate"]["checks"] == json.loads(json.dumps(full["gate"]["checks"]))
+    assert "gate" not in got["report"]["validation"] and got["report"]["effective"]["status"] == full["effective"]["status"]
+    assert got["left_out"]["aqua"] == fusion.left_out(f)["aqua"] and got["left_out"]["available"]
+    assert len(got["regions"]["cells"]) == len(fusion.regional(f, packs.TEST_GRID, packs.TEST_DAYS)["cells"]) == 1
+
+    assert packs.write_pair(out, "kalimantan") == (out / "tests" / "pair.bin").stat().st_size
+    pair = _json(out / "tests" / "pair.bin")
+    assert pair["run"]["stage2"]["candidate_pairs"] == len(days) and "daily_test" not in pair["run"]["stage3"]
+    assert pair["daily"]["quantities"]["detections"]["c"] == pytest.approx(0.5)
+    assert pair["errors"]["error_grid_deg"] == 0.5
+
+
+def test_no_finished_comparison_without_both_satellites(env):
+    write_csv(env / "in" / "MODIS_SP" / "SYNTHETIC_TEST_FIXTURE_modis.csv", MODIS_HDR, [modis_row(date="2023-09-20")])
+    do_import([env / "in"])
+    assert packs.write_pair(env / "packs") is None
+
+
+def test_the_insights_command_takes_every_series_of_the_page(monkeypatch):
+    """The page and the manifest of the package print this command, so the command has to accept what they print."""
+    from pyrosync import cli
+    for series in ("FUSED", "MODIS", "VIIRS_SNPP"):
+        with pytest.raises(SystemExit) as stop:
+            cli.main(["insights", "--series", series, "--help"])
+        assert stop.value.code == 0
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["insights", "--series", "SUM"])
+    assert stop.value.code == 2

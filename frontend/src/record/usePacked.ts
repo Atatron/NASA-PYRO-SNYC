@@ -7,6 +7,7 @@ import type { ISODate } from '../util'
 import { loadDaily, loadManifest } from './client'
 import type { Manifest } from './format'
 import { SERIES_PLATFORMS, dailySeries } from './series'
+import type { DailyTotals } from './format'
 
 /** `undefined`: not known yet. `null`: the server holds other data than the packs, so only the server may answer. */
 export function usePacked(fixed = false): Manifest | null | undefined {
@@ -41,6 +42,34 @@ export function useRecord(series: string, metric: Metric = 'detections'): Record
     const s = api.data?.series[series]
     return { start: api.data?.dates[0] ?? from, values: s ? valuesOf(s, metric) : null, packed: false, error: api.error ?? (api.data && !s ? 'This series is not part of the chosen satellites.' : null), manifest: manifest ?? null }
   }, [ready, usable, got, key, manifest, api.data, api.error, series, metric, from])
+}
+
+export interface Satellite { key: string; values: Float32Array }
+export interface Satellites { start: ISODate; each: Satellite[]; fused: Float32Array | null; packed: boolean; error: string | null; manifest: Manifest | null }
+
+/** What every satellite counted, before anything is put on one scale, with the harmonized index beside it. The server
+    knows MODIS as one sensor on two satellites; the packed record keeps Terra and Aqua apart. */
+export function useSatellites(): Satellites | null {
+  const app = useApp(), manifest = usePacked(), region = app.aoi.startsWith('region:') ? app.aoi.slice(7) : ''
+  const usable = !!manifest && region in manifest.daily && isDefaultFilter(app) && manifest.platforms.every((p) => app.platforms.includes(p)), [got, setGot] = useState<{ region: string; totals: DailyTotals | null; error: string | null }>({ region: '', totals: null, error: null })
+  useEffect(() => {
+    if (!usable) return
+    let stale = false
+    loadDaily(region).then((totals) => { if (!stale) setGot({ region, totals, error: null }) }, (e: Error) => { if (!stale) setGot({ region, totals: null, error: e.message }) })
+    return () => { stale = true }
+  }, [usable, region])
+  const [from, to] = app.dataRange ?? ['', ''], q = from ? filterParams({ ...app, start: from, end: to }) : null
+  const api = useApi<Daily>(manifest !== undefined && !usable && q && app.platforms.length ? `/api/daily?${q}&fused=true` : null)
+  return useMemo(() => {
+    if (manifest === undefined) return null
+    if (usable && got.region === region && (got.totals || got.error)) {
+      const t = got.totals, each = t ? manifest!.platforms.map((p, k) => ({ key: p as string, values: Float32Array.from(t.detections[p], (v, i) => (t.known[i] & (1 << k) ? v : NaN)) })) : []
+      return { start: manifest!.start, each, fused: t?.fused ?? null, packed: true, error: got.error, manifest: manifest! }
+    }
+    if (usable || (!api.data && !api.error)) return null
+    const s = api.data?.series ?? {}, each = Object.keys(s).filter((k) => k !== 'FUSED' && k !== 'UNION').map((key) => ({ key, values: valuesOf(s[key], 'detections') }))
+    return { start: api.data?.dates[0] ?? from, each, fused: s.FUSED ? valuesOf(s.FUSED, 'detections') : null, packed: false, error: api.error, manifest: manifest ?? null }
+  }, [manifest, usable, got, region, api.data, api.error, from])
 }
 
 /** The packed series hold every satellite of a series; with one of them switched off the server has to count again. */

@@ -8,14 +8,15 @@ import { SLOTS, slotOf } from '../record/seasons'
 import { rampColor } from '../theme'
 import { MON3, cls, fmtNum } from '../util'
 import { MONTH_SLOT } from './axis'
+import { hotWeeks } from './words'
 
 const ROW = 17, TOP = 96, LEFT = 40
 
-export function CriticalWeeks({ crit, chosen, onChoose, noun }: { crit: Critical; chosen: CriticalPeriod | null; onChoose: (p: CriticalPeriod) => void; noun: string }) {
+export function CriticalWeeks({ crit, chosen, onChoose, noun, year }: { crit: Critical; chosen: CriticalPeriod | null; onChoose: (p: CriticalPeriod) => void; noun: string; year: number }) {
   const [box, width] = useWidth<HTMLDivElement>(), [over, setOver] = useState<{ text: string[]; x: number; y: number } | null>(null)
-  const years = [...crit.years, ...(crit.years.includes(crit.periods[0]?.year) ? [] : [])], all = [...new Set([...years, ...crit.periods.map((p) => p.year)])].sort((a, b) => a - b)
-  const right = width < 640 ? 34 : 64, plot = Math.max(1, width - LEFT - right), height = TOP + all.length * ROW + 6, x = (slot: number) => LEFT + (slot / SLOTS) * plot
-  const share = (w: { known: number; critical: number }) => (w.known ? w.critical / w.known : 0), most = Math.max(...crit.weeks.map(share)), top = Math.max(...crit.periods.map((p) => p.total / p.days), 1), best = crit.weeks.findIndex((w) => share(w) === most)
+  const all = [...new Set([...crit.years, ...crit.periods.map((p) => p.year)])].sort((a, b) => a - b), days = new Map(all.map((y) => [y, crit.periods.filter((p) => p.year === y).reduce((n, p) => n + p.days, 0)]))
+  const right = width < 640 ? 40 : 96, plot = Math.max(1, width - LEFT - right), height = TOP + all.length * ROW + 6, x = (slot: number) => LEFT + (slot / SLOTS) * plot
+  const share = (w: { known: number; critical: number }) => (w.known ? w.critical / w.known : 0), most = Math.max(...crit.weeks.map(share)), top = Math.max(...crit.periods.map((p) => p.total / p.days), 1), best = new Set(hotWeeks(crit.weeks)), first = [...best][0] ?? 0
   const tell = (text: string[]) => (e: { clientX: number; clientY: number }) => setOver({ text, x: e.clientX, y: e.clientY })
   return (
     <div ref={box} className="relative w-full" style={{ height }} data-testid="critical-weeks">
@@ -27,20 +28,24 @@ export function CriticalWeeks({ crit, chosen, onChoose, noun }: { crit: Critical
             return (
               <g key={i} onPointerMove={tell([weekSpan(i), `critical in ${w.critical} of ${w.known} years`])}>
                 <rect x={a} y={TOP - 76} width={plot / 52} height={54} fill="transparent" />
-                {h > 0 && <rect x={a + 0.75} y={TOP - 24 - h} width={Math.max(1, plot / 52 - 1.5)} height={h} fill={i === best ? 'var(--c-ink)' : 'var(--c-edge)'} />}
+                {h > 0 && <rect x={a + 0.75} y={TOP - 24 - h} width={Math.max(1, plot / 52 - 1.5)} height={h} fill={best.has(i) ? 'var(--c-ink)' : 'var(--c-edge)'} />}
               </g>
             )
           })}
           <line x1={LEFT} x2={LEFT + plot} y1={TOP - 23.5} y2={TOP - 23.5} stroke="var(--c-edge)" />
-          {most > 0 && <text x={x(best * 7 + 4)} y={TOP - 79} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--c-ink)" className="num">{crit.weeks[best].critical} of {crit.weeks[best].known} years</text>}
-          {all.map((y, i) => <text key={y} x={0} y={TOP + i * ROW + 12} fontSize={12} fill="var(--c-muted)" className="num">{y}</text>)}
+          {most > 0 && <text x={x(first * 7 + 4)} y={TOP - 79} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--c-ink)" className="num">{crit.weeks[first].critical} of {crit.weeks[first].known} years</text>}
+          <text x={width} y={TOP - 10} textAnchor="end" fontSize={12} fill="var(--c-muted)">{width < 640 ? 'days' : 'critical days'}</text>
+          {all.map((y, i) => (
+            <g key={y} fontSize={12} fill={y === year ? 'var(--c-ink)' : 'var(--c-muted)'} fontWeight={y === year ? 700 : 400} className="num">
+              <text x={0} y={TOP + i * ROW + 12}>{y}</text><text x={width} y={TOP + i * ROW + 12} textAnchor="end">{days.get(y)}</text>
+            </g>
+          ))}
           {crit.periods.map((p) => {
             const a = x(slotOf(p.start)), w = Math.max(3, (p.days / SLOTS) * plot), row = TOP + all.indexOf(p.year) * ROW, on = chosen?.start === p.start
             return (
               <g key={p.start} className="cursor-pointer" onClick={() => onChoose(p)} onPointerMove={tell([span(p.start, p.end), `${p.days} days, ${fmtNum(p.total)} in all, up to ${fmtNum(p.peak)} a day`])}>
                 <rect x={a} y={row - 1} width={w} height={ROW} fill="transparent" />
                 <rect x={a} y={row + 2} width={w} height={ROW - 5} fill={rampColor(p.total / p.days, top)} stroke={on ? 'var(--c-ink)' : 'none'} strokeWidth={2} />
-                {p.days >= 30 && plot > 420 && <text x={a + w + 5} y={row + 12} fontSize={12} fill="var(--c-ink)" className="num" paintOrder="stroke" stroke="var(--c-bg)" strokeWidth={3}>{p.days} days</text>}
               </g>
             )
           })}

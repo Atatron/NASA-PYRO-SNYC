@@ -72,6 +72,12 @@ export const STATUS_LABEL: Record<string, string> = {
   outside_range: 'Outside imported range',
 }
 
+/** Text of the analysis server in the punctuation of these pages. */
+export const plain = (text: string): string => text.replace(/(\d)\s*[–—]\s*(?=\d)/g, '$1 to ').replace(/\s*[–—]\s*/g, ', ').replace(/\s*→\s*/g, ' to ')
+
+/** Keeps "NOAA-20" on one line: browsers may break after a hyphen, a word joiner forbids it. */
+export const keep = (text: string): string => text.replace(/-(?=\d)/g, '-\u2060')
+
 export function cls(...xs: (string | false | null | undefined)[]): string {
   return xs.filter(Boolean).join(' ')
 }

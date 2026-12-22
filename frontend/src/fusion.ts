@@ -1,5 +1,5 @@
 // Multi-sensor historical fusion (added in 1.5): types and labels for /api/fusion*.
-import type { Check } from './harmonization'
+import type { AggReport, Check, HErrors, HarmonizationRun } from './harmonization'
 
 export type FusionStatus = 'passes' | 'not_validated' | 'insufficient'
 export interface FusionGate { version: string; status: FusionStatus; checks: Check[]; label: string; note?: string }
@@ -18,14 +18,14 @@ export interface FusionValidation {
   activity?: { threshold: number; high: Record<string, FusionMetrics> }
   monthly?: { months: { month: string; days: number; aqua: number; fusion: number; ratio: number | null }[]; share_within_level: number | null }
   seasonal?: { months: { month: number; days: number; aqua: number; fusion: number; ratio: number | null }[]; share_within_level: number | null; rule: string }
-  rolling_origin?: { years: { year: number; contributors: string[]; test_days: number; ratio: number | null; mae: number | null; constant_mae: number | null; within_level: boolean }[]; rule: string }
+  rolling_origin?: { years: TestedYear[]; rule: string }
   transitions?: { platforms: { platform: string; joins: string; leave_reference_out: { before: number; after: number; step: number } | null; fused: { before: number; after: number; step: number } | null }[]; rule: string }
   missing?: { days: number; no_known_platform: number; aqua_unknown: number; per_platform_known: Record<string, number> }
-  gate: FusionGate
 }
+export interface TestedYear { year: number; contributors: string[]; test_days: number; ratio: number | null; mae: number | null; constant_mae: number | null; sum_aqua: number; sum_estimate: number; within_level: boolean }
 export interface FusionEffective { coefficients: Record<string, number>; eligible: string[]; source: { aoi: string; label: string }; status: FusionStatus; status_label: string }
 export interface FusionReport {
-  method_version: string; gate_version: string; aoi: string; record: [string, string]; platform_records: Record<string, [string, string]>
+  method_version: string; gate_version: string; aoi: string; record: [string, string]
   reference: string; reference_available: boolean; reference_doc: string; equation: string; coefficients: Record<string, number>; eligible: string[]
   eligibility_rule: string; pairs: Record<string, FusionPair>; validation: FusionValidation; gate: FusionGate; coverage: { status: string; note: string }
   effective: FusionEffective
@@ -49,6 +49,12 @@ export interface FusionRegions {
   cells: { ci: number; cj: number; west: number; south: number; aqua: number; fusion: number; ratio: number | null; active_days: number; status: string }[]
   summary?: { within: number; outside: number; too_few: number; share_within: number | null }; definition?: string
 }
+
+/** The test without Aqua, one value per day; a day that could not be tested is null. */
+export interface LeftOut { available: boolean; reason?: string; start: string | null; aqua: (number | null)[]; estimate: (number | null)[]; rule?: string }
+/** What the packs hold for every area: the report, the test day by day and the test per 1 degree cell. */
+export interface AreaTest { report: FusionReport; left_out: LeftOut; regions: FusionRegions }
+export interface PairTest { run: HarmonizationRun; errors: HErrors; daily: AggReport }
 
 export const PLATFORM_SHORT: Record<string, string> = { Terra: 'Terra', Aqua: 'Aqua', SNPP: 'S-NPP', N20: 'NOAA-20', N21: 'NOAA-21' }
 export const FUSION_STATUS_TEXT: Record<FusionStatus, string> = {

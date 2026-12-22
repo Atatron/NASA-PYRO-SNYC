@@ -51,7 +51,7 @@ function Chosen({ name, at, km, children }: { name: string; at: [number, number]
 
 interface MapProps<T> { d: T; pick: string | null; onPick: (key: string, name: string) => void }
 function Again({ d, pick, onPick }: MapProps<Recurrence>) {
-  const theme = useApp((s) => s.theme), r = ramp(), n = d.n_eligible_years, step = (years: number) => Math.min(r.length - 1, Math.floor(((years - 1) / Math.max(1, n - 1)) * r.length))
+  const theme = useApp((s) => s.theme), r = ramp(), n = d.n_eligible_years, step = (years: number) => (years >= n ? r.length - 1 : Math.min(r.length - 2, Math.floor(((years - 1) / Math.max(1, n - 1)) * (r.length - 1)))) // the last step is only for places with fire in every year
   const cells = useMemo(() => d.cells.map((c): RecCell & MapCell => ({ ...c, color: ramp()[step(c.fire_years)] })), [d, theme]) // eslint-disable-line react-hooks/exhaustive-deps
   const edges = r.map((color, i) => { const own = Array.from({ length: n }, (_, k) => k + 1).filter((y) => step(y) === i); return { color, label: own.length ? (own[0] === own.at(-1) ? String(own[0]) : `${own[0]} to ${own.at(-1)}`) : '' } }).filter((e) => e.label)
   return <><CellMap cells={cells} size={d.grid_size} picked={pick} testid="cell-map" label={`Years with fire per cell of ${d.grid_size}°`} tip={(c) => <>fire in {c.fire_years} of {n} years<br />{fmtNum(c.detections)} detections</>} onPick={(c, name) => onPick(cellKey(c), name)} />

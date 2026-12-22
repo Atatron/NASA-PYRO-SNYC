@@ -1,19 +1,21 @@
 // Day by day against the usual range of the same dates in earlier years.
 import { useState } from 'react'
+import { Steps } from '../atlas/CellMap'
 import { Tip } from '../atlas/Tip'
 import { useWidth } from '../atlas/useWidth'
 import { longDate } from '../record/seasons'
-import type { DayScore } from '../record/rules'
+import { BANDS, type Band, type DayScore } from '../record/rules'
 import { BAND_COLOR } from '../theme'
 import { MON3, fmtNum } from '../util'
 import { ticks } from './axis'
 
-export function UnusualDays({ days, noun, onPick }: { days: DayScore[]; noun: string; onPick: (date: string) => void }) {
+export function UnusualDays({ days, byBand, noun, onPick }: { days: DayScore[]; byBand: Record<Band, number>; noun: string; onPick: (date: string) => void }) {
   const [box, width] = useWidth<HTMLDivElement>(), [over, setOver] = useState<number | null>(null), [at, setAt] = useState({ x: 0, y: 0 })
   const height = width < 640 ? 230 : 290, base = height - 24, top = 18, band = width / Math.max(1, days.length), most = Math.max(1, ...days.map((d) => d.value ?? 0)) * 1.02
   const y = (v: number) => base - (Math.min(v, most) / most) * (base - top), edges = (k: 'p25' | 'p75' | 'median') => days.map((d, i) => `${((i + 0.5) * band).toFixed(1)} ${y(d[k] ?? 0).toFixed(1)}`)
   const d = over !== null ? days[over] : null
   return (
+    <>
     <div ref={box} className="relative w-full" style={{ height }} data-testid="unusual-days">
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={`Daily ${noun} against the usual range of the date`} className="block cursor-pointer touch-pan-y" onPointerLeave={() => setOver(null)}
@@ -31,5 +33,7 @@ export function UnusualDays({ days, noun, onPick }: { days: DayScore[]; noun: st
       )}
       {d && <Tip x={at.x} y={at.y}><b>{longDate(d.date)}</b><br />{d.value === null ? 'no record' : <>{fmtNum(d.value)}{d.band && `, ${d.band}`}{d.median !== undefined && <><br />usual {fmtNum(d.p25!)} to {fmtNum(d.p75!)}, median {fmtNum(d.median)}</>}</>}</Tip>}
     </div>
+    <div className="mt-3"><Steps items={BANDS.filter((b) => byBand[b]).map((b) => ({ color: BAND_COLOR[b], label: `${b}, ${fmtNum(byBand[b])}` }))} unit="Days" /></div>
+    </>
   )
 }

@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--out", required=True, type=Path)
     ins = sub.add_parser("insights", help="Write the AOI Insights package (regime, critical periods, years, recurrence) for one AOI and sensor")
     ins.add_argument("--aoi", required=True, help="AOI id, e.g. region:kalimantan")
-    ins.add_argument("--series", default="MODIS", choices=["MODIS", "VIIRS_SNPP", "VIIRS_N20", "VIIRS_N21"])
+    ins.add_argument("--series", default="MODIS", choices=["FUSED", "MODIS", "VIIRS_SNPP", "VIIRS_N20", "VIIRS_N21"])
     ins.add_argument("--metric", default="detections", choices=["detections", "cells"])
     ins.add_argument("--as-of", required=True, help="Last day of the history (YYYY-MM-DD); its year is the focus year")
     ins.add_argument("--out", type=Path, required=True, help="Output folder")

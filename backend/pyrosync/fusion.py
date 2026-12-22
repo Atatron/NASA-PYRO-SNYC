@@ -202,6 +202,41 @@ def _metrics(pred, obs) -> dict:
 
 
 # ------------------------------------------------------------------ validation of the fused product
+def _rolling_origin(arr: dict, eligible: list[str]) -> tuple[list[dict], np.ndarray]:
+    """Every calendar year estimated without Aqua, with ratios fitted on the years before it. Returns one row per year and the
+    daily estimates (NaN on days that were not tested)."""
+    dates, X, K = arr["dates"], arr["X"], arr["K"]
+    A, KA = X[REFERENCE], K[REFERENCE]
+    nd = len(dates)
+    di = np.arange(nd)
+    roll = []
+    oos = np.full(nd, np.nan)
+    for y in range(dates[0].year + 1, dates[-1].year + 1):
+        a_ = max(0, (date(y, 1, 1) - dates[0]).days)
+        b_ = min((date(y + 1, 1, 1) - dates[0]).days, nd)
+        before = di < a_
+        cy = {}
+        for p in eligible:
+            c = _fit(A, X[p], KA & K[p] & before)
+            if c is not None:
+                cy[p] = c
+        if not cy:
+            continue
+        Fy, ny = fuse(arr, cy, use_reference=False)
+        yr = (di >= a_) & (di < b_)
+        tst = yr & KA & ~np.isnan(Fy)
+        if KA[before].sum() < MIN_TRAIN_DAYS or tst.sum() < MIN_YEAR_DAYS:
+            continue
+        oos[tst] = Fy[tst]
+        m = _metrics(Fy[tst], A[tst])
+        roll.append({"year": y, "coefficients": cy, "contributors": sorted({p for p in cy if (tst & K[p]).any()}, key=PLATFORMS.index),
+                     "test_days": int(tst.sum()), "ratio": m["ratio"], "mae": m["mae"], "rmse": m["rmse"], "mbe": m["mbe"],
+                     "sum_aqua": m["sum_obs"], "sum_estimate": m["sum_pred"],
+                     "constant_mae": _metrics(np.full(int(tst.sum()), float(A[KA & before].mean())), A[tst])["mae"],
+                     "within_level": m["ratio"] is not None and LEVEL[0] <= m["ratio"] <= LEVEL[1]})
+    return roll, oos
+
+
 def _validate(arr: dict, eligible: list[str], pairs: dict) -> dict:
     dates = arr["dates"]
     X, K = arr["X"], arr["K"]
@@ -297,31 +332,7 @@ def _validate(arr: dict, eligible: list[str], pairs: dict) -> dict:
                       "share_within_level": float(np.mean([LEVEL[0] <= r <= LEVEL[1] for r in rr])) if rr else None,
                       "totals": _metrics(np.array([x["fusion"] for x in mrat]), np.array([x["aqua"] for x in mrat])) if mrat else None}
     # rolling origin by calendar year (expanding window), out-of-sample prediction for every year
-    roll = []
-    oos = np.full(nd, np.nan)
-    for y in range(dates[0].year + 1, dates[-1].year + 1):
-        a_ = max(0, (date(y, 1, 1) - dates[0]).days)
-        b_ = min((date(y + 1, 1, 1) - dates[0]).days, nd)
-        before = di < a_
-        cy = {}
-        for p in eligible:
-            c = _fit(A, X[p], KA & K[p] & before)
-            if c is not None:
-                cy[p] = c
-        if not cy:
-            continue
-        Fy, ny = fuse(arr, cy, use_reference=False)
-        yr = (di >= a_) & (di < b_)
-        tst = yr & KA & ~np.isnan(Fy)
-        if KA[before].sum() < MIN_TRAIN_DAYS or tst.sum() < MIN_YEAR_DAYS:
-            continue
-        oos[tst] = Fy[tst]
-        m = _metrics(Fy[tst], A[tst])
-        roll.append({"year": y, "coefficients": cy, "contributors": sorted({p for p in cy if (tst & K[p]).any()}, key=PLATFORMS.index),
-                     "test_days": int(tst.sum()), "ratio": m["ratio"], "mae": m["mae"], "rmse": m["rmse"], "mbe": m["mbe"],
-                     "sum_aqua": m["sum_obs"], "sum_estimate": m["sum_pred"],
-                     "constant_mae": _metrics(np.full(int(tst.sum()), float(A[KA & before].mean())), A[tst])["mae"],
-                     "within_level": m["ratio"] is not None and LEVEL[0] <= m["ratio"] <= LEVEL[1]})
+    roll, oos = _rolling_origin(arr, eligible)
     out["rolling_origin"] = {"years": roll, "rule": "Year Y is predicted without Aqua, from the other platforms with ratios fitted on all known "
                              f"days before 1 January Y; a year needs ≥ {MIN_TRAIN_DAYS} earlier Aqua days and ≥ {MIN_YEAR_DAYS} test days."}
     # seasonal consistency: out-of-sample (rolling-origin) predictions by calendar month over all years
@@ -519,6 +530,26 @@ def effective(f: Q.Filters) -> dict:
 
 
 # ------------------------------------------------------------------ outputs
+def left_out(f: Q.Filters) -> dict:
+    """The rolling-origin test day by day (2.0): what Aqua saw, and what the other satellites give for it in a year their ratios
+    were never fitted on. Days that were not tested are null, never zero."""
+    return cache.get_or_compute(cache.make_key("fusion_left_out", get_revision(), model_key(f)), lambda: _left_out(f))
+
+
+def _left_out(f: Q.Filters) -> dict:
+    m, arr = model(f), daily_platform_arrays(f)
+    years, oos = _rolling_origin(arr, m["eligible"]) if m["eligible"] else ([], np.full(len(arr["dates"]), np.nan))
+    if not years:
+        return {"available": False, "reason": m["validation"].get("reason") or "No year of this area could be tested.", "start": None, "aqua": [], "estimate": []}
+    first = next(i for i, d in enumerate(arr["dates"]) if d.year == years[0]["year"])
+    tested = ~np.isnan(oos[first:])
+    aqua, estimate = arr["X"][REFERENCE][first:], oos[first:]
+    return {"available": True, "reference": REFERENCE, "start": arr["dates"][first].isoformat(),
+            "aqua": [int(a) if ok else None for a, ok in zip(aqua, tested)],
+            "estimate": [round(float(e), 2) if ok else None for e, ok in zip(estimate, tested)],
+            "rule": m["validation"]["rolling_origin"]["rule"]}
+
+
 def _fused_for(f: Q.Filters):
     arr = daily_platform_arrays(f)
     eff = effective(f)

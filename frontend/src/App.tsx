@@ -11,7 +11,6 @@ import { cls, fmtNum } from './util'
 import { useView } from './workspace'
 import GlobePage from './pages/GlobePage'
 // the analysis pages load on demand: the globe and its opening need none of them
-const Season = lazy(() => import('./season/Season').then((m) => ({ default: m.Season })))
 const FlatMap = lazy(() => import('./pages/FlatMap'))
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
 const HistoryPage = lazy(() => import('./pages/HistoryPage'))
@@ -63,8 +62,8 @@ function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inven
                   : s.page === 'calendar' ? <CalendarPage />
                     : s.page === 'history' ? <HistoryPage />
                       : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
-                        : s.page === 'insights' ? <>{view.insView === 'tracker' && <Season />}<InsightsPage regions={regions} view={view.insView} /></>
-                          : <Workbench view={view.wbView} />}
+                        : s.page === 'insights' ? <InsightsPage view={view.insView} />
+                          : <Workbench regions={regions} view={view.wbView} />}
         </Suspense>
         <PageFoot />
       </main>
