@@ -146,7 +146,7 @@ data/                created on first run: database, reports, raw copies, caches
 
 ## 8. Running the tests
 ```bash
-cd backend && ../.venv/bin/python -m pytest -q       # server: 261 tests
+cd backend && ../.venv/bin/python -m pytest -q       # server: 262 tests
 cd frontend && npm ci && npx vitest run src          # interface: 280 tests
 ```
 The tests use temporary folders and never touch your database. [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) has the results of earlier versions.

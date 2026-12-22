@@ -1,13 +1,13 @@
 """Satellite pass table (added in 2.0): when and where each satellite crossed the equator near Indonesia.
 
-    python -m pyrosync.cli passes --granules DIR --out ../frontend/public/record/passes.bin
+    python -m pyrosync.cli passes --granules DIR --out ../frontend/public/record/passes
 
 Source: footprints and times of the NASA active-fire granules (MOD14, MYD14, VNP14IMG, VJ114IMG, VJ214IMG) in NASA's
 Common Metadata Repository. `scripts/fetch_granules.py` downloads them; this module turns every overpass into three numbers:
 equator-crossing time, equator-crossing longitude and direction. With the orbit's inclination and period that is enough to
 draw the satellite, its ground track and its swath at any moment, and to tell when a scan line reached a detection.
 
-File (gzip, little-endian): `PYP1`, u16 epoch year, then per satellite: u32 passes, u32 day[n] (since epoch, delta coded),
+One file per year (gzip, little-endian): `PYP1`, u16 epoch year, then per satellite: u32 passes, u32 day[n] (since epoch, delta coded),
 u16 time[n] (1.5 s steps), u16 longitude[n] (0..65535 over -180..180), u8 ascending[n].
 """
 from __future__ import annotations
@@ -15,13 +15,14 @@ from __future__ import annotations
 import gzip
 import struct
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 
 MAGIC = b"PYP1"
 EPOCH = date(2000, 1, 1)
+EPOCH_S = (EPOCH - date(1970, 1, 1)).days * 86400
 EARTH_ROTATION = 0.25  # degrees per minute relative to a sun-synchronous orbit, whose plane turns with the sun
 TIME_STEP = 1.5  # seconds
 
@@ -86,18 +87,37 @@ def equator_crossings(granules: np.ndarray, orbit: Orbit) -> dict[str, np.ndarra
             "residual_s": np.sqrt(np.maximum(0, np.bincount(group, (t0 - (np.bincount(group, t0) / n)[group]) ** 2) / n))}
 
 
-def encode(passes: dict[str, dict[str, np.ndarray]]) -> bytes:
-    epoch_s = (EPOCH - date(1970, 1, 1)).days * 86400
+Columns = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]  # day, time step, longitude step, direction
+
+
+def _columns(p: dict[str, np.ndarray]) -> Columns:
+    rel = np.asarray(p["t"]) - EPOCH_S
+    day = np.floor(rel / 86400).astype("<i8")
+    step = np.minimum(np.round((rel - day * 86400) / TIME_STEP), round(86400 / TIME_STEP) - 1)
+    return day, step.astype("<u2"), np.round((np.asarray(p["lon"]) + 180) / 360 * 65535).astype("<u2"), np.asarray(p["ascending"]).astype("u1")
+
+
+def _pack(sats: list[Columns]) -> bytes:
     parts = [MAGIC, struct.pack("<H", EPOCH.year)]
-    for name in ORBITS:
-        p = passes[name]
-        rel = np.asarray(p["t"]) - epoch_s
-        day = np.floor(rel / 86400).astype("<i8")
-        step = np.minimum(np.round((rel - day * 86400) / TIME_STEP), round(86400 / TIME_STEP) - 1)
-        parts += [struct.pack("<I", len(day)), np.diff(day, prepend=0).astype("<u4").tobytes(), step.astype("<u2").tobytes(),
-                  np.round((np.asarray(p["lon"]) + 180) / 360 * 65535).astype("<u2").tobytes(),
-                  np.asarray(p["ascending"]).astype("u1").tobytes()]
+    for day, *rest in sats:
+        parts += [struct.pack("<I", len(day)), np.diff(day, prepend=0).astype("<u4").tobytes(), *(c.tobytes() for c in rest)]
     return gzip.compress(b"".join(parts), 9, mtime=0)
+
+
+def encode(passes: dict[str, dict[str, np.ndarray]]) -> bytes:
+    """All passes of the given satellites in one table."""
+    return _pack([_columns(passes[name]) for name in ORBITS])
+
+
+def cut_by_year(sats: list[Columns]) -> dict[int, bytes]:
+    """One table per year, so that a page loads only the year it shows. Each also holds the day before and the day after its year:
+    a pass near midnight belongs to both days."""
+    days = np.concatenate([day for day, *_ in sats])
+    out = {}
+    for year in range((EPOCH + timedelta(int(days.min()))).year, (EPOCH + timedelta(int(days.max()))).year + 1):
+        first, last = (date(year, 1, 1) - EPOCH).days - 1, (date(year, 12, 31) - EPOCH).days + 1
+        out[year] = _pack([tuple(c[(s[0] >= first) & (s[0] <= last)] for c in s) for s in sats])
+    return out
 
 
 def build(granule_dir: Path, out: Path) -> dict:
@@ -107,9 +127,10 @@ def build(granule_dir: Path, out: Path) -> dict:
         if not path.exists():
             raise FileNotFoundError(f"{path}: run scripts/fetch_granules.py first")
         passes[name] = equator_crossings(np.load(path), orbit)
-    blob = encode(passes)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(blob)
-    return {"bytes": len(blob), "passes": {k: len(v["t"]) for k, v in passes.items()},
+    years = cut_by_year([_columns(passes[name]) for name in ORBITS])
+    out.mkdir(parents=True, exist_ok=True)
+    for year, blob in years.items():
+        (out / f"{year}.bin").write_bytes(blob)
+    return {"bytes": sum(map(len, years.values())), "years": [min(years), max(years)], "passes": {k: len(v["t"]) for k, v in passes.items()},
             "median_residual_s": {k: round(float(np.median(v["residual_s"][v["granules"] > 1])), 2) if (v["granules"] > 1).any() else None
                                   for k, v in passes.items()}}

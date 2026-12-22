@@ -16,7 +16,7 @@ const MONTHS_KEPT = 6
 const HEADER_BYTES = 5 + 31 * 8 // longest header: 31 days
 let base = ''
 let manifest: Manifest | null = null
-let passTable: Promise<PassTable | null> = Promise.resolve(null)
+const tables = new Map<string, Promise<PassTable | null>>()
 const files = new Map<string, Bytes>()
 const coming = new Map<string, Promise<void>>()
 const indexes = new Map<string, Promise<MonthIndex>>()
@@ -66,13 +66,22 @@ function monthIndex(key: string, size: number): Promise<MonthIndex> {
   return x
 }
 
+/** The overpasses of one year. They only refine times and pixel sizes: the record still works without them. */
+function passesOf(year: string, platforms: readonly Platform[]): Promise<PassTable | null> {
+  const there = tables.get(year)
+  if (there) return there
+  const table = whole(`passes/${year}.bin`).then(gunzip).then((b) => decodePasses(b, platforms)).catch(() => { tables.delete(year); return null })
+  tables.set(year, table)
+  return table
+}
+
 const dayNumber = (date: string, epoch: number) => Math.round((Date.parse(date) - Date.UTC(epoch, 0, 1)) / 86400000)
 
 async function loadDay(date: string): Promise<Instances> {
   if (!manifest) throw new Error('Record is not open')
   const key = date.slice(0, 7), entry = manifest.months.find((x) => x.m === key)
   if (!entry) return EMPTY
-  const [index, table] = await Promise.all([monthIndex(key, entry.bytes), passTable])
+  const [index, table] = await Promise.all([monthIndex(key, entry.bytes), passesOf(key.slice(0, 4), manifest.platforms)])
   const d = index.days[Number(date.slice(8)) - 1]
   if (!d || d.n === 0) return EMPTY
   const raw = await gunzip(await part(key, d.from, d.to))
@@ -87,8 +96,6 @@ self.onmessage = async (e: MessageEvent<Request>) => {
     if (q.type === 'open') {
       base = q.base
       manifest = q.manifest
-      // the table only refines times and pixel sizes: the record still works without it
-      passTable = whole('passes.bin').then(gunzip).then((b) => decodePasses(b, q.manifest.platforms)).catch(() => null)
       self.postMessage({ id: q.id, ok: true } satisfies Reply)
       return
     }

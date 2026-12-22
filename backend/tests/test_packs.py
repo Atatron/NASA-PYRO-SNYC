@@ -97,9 +97,23 @@ def test_pass_table_layout():
     assert len(raw) == 6 + 5 * 4 + 2 * 9
 
 
+def test_passes_are_cut_by_year_with_a_day_to_spare():
+    """Each year can be read on its own, and passes around midnight of New Year's Eve are in both years."""
+    days = np.array([0, 364, 365, 366, 367, 730, 731, 732])  # 2000 has 366 days, so 366 is 1 January 2001 and 731 is 1 January 2002
+    sat = (days, np.arange(8, dtype="<u2"), np.arange(8, dtype="<u2") + 100, np.ones(8, "u1"))
+    none = tuple(c[:0] for c in sat)
+    years = passes.cut_by_year([sat, *[none] * 4])
+    read = {}
+    for year, blob in years.items():
+        raw = gzip.decompress(blob)
+        n, = struct.unpack_from("<I", raw, 6)
+        read[year] = (np.cumsum(np.frombuffer(raw, "<u4", n, 10)).tolist(), np.frombuffer(raw, "<u2", n, 10 + 4 * n).tolist())
+    assert read == {2000: ([0, 364, 365, 366], [0, 1, 2, 3]), 2001: ([365, 366, 367, 730, 731], [2, 3, 4, 5, 6]), 2002: ([730, 731, 732], [5, 6, 7])}
+
+
 def test_build_needs_every_satellite(tmp_path):
     with pytest.raises(FileNotFoundError):
-        passes.build(tmp_path, tmp_path / "passes.bin")
+        passes.build(tmp_path, tmp_path / "passes")
 
 
 def test_build_writes_every_detection(env):
@@ -150,7 +164,8 @@ def test_context_files_and_restamp(env):
     assert table["latest"] == climate.latest() and len(table["sources"]) == 2
     regions = {r["id"]: r for r in json.loads((out / "regions.json").read_text(encoding="utf-8"))["regions"]}
     assert 1.7e6 < regions["indonesia"]["km2"] < 2.0e6
-    (out / "passes.bin").write_bytes(b"orbits")
+    (out / "passes").mkdir()
+    (out / "passes" / "2023.bin").write_bytes(b"orbits")
     second = packs.restamp(out)
     assert second != first["build"]
     assert json.loads((out / "manifest.json").read_text(encoding="utf-8")) == {**first, "build": second}
