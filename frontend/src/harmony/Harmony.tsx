@@ -2,6 +2,7 @@
 import type { Region } from '../api'
 import { Answer, Finding, Page, Sheet, WhenNear } from '../atlas/Sheet'
 import type { AreaTest } from '../fusion'
+import { FileLink } from '../components/FileLink'
 import { shortName } from '../globe/area'
 import { useFilterQS } from '../hooks'
 import { useApp } from '../state'
@@ -62,7 +63,7 @@ function Tested({ d, area }: { d: AreaTest; area: string }) {
       {status !== 'insufficient' && (
         <Sheet beside testid="rules" title={all.passed === all.all ? `The ${all.all} rules, fixed before the test was run` : `${all.all - all.passed} of ${all.all} rules are not met`}
           lead={<>The test period begins on {fmtDate(v.split!)}: the last fifth of all days with fire and a record of Aqua. MAE is the mean miss per day, RMSE weighs large misses more.</>}
-          aside={<a className="link text-sm" data-testid="fusion-zip" href={`/api/export/fusion.zip?${q}`}>Report and daily values (ZIP)</a>}
+          aside={<FileLink className="link text-sm" data-testid="fusion-zip" href={`/api/export/fusion.zip?${q}`}>Report and daily values (ZIP)</FileLink>}
           notes={<p>{plain(r.gate.note ?? '')} Method {r.method_version}, rules {r.gate_version}.</p>}>
           <Rules checks={r.gate.checks} testid="fusion-checks" />
         </Sheet>

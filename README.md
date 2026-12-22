@@ -147,7 +147,7 @@ data/                created on first run: database, reports, raw copies, caches
 ## 8. Running the tests
 ```bash
 cd backend && ../.venv/bin/python -m pytest -q       # server: 262 tests
-cd frontend && npm ci && npx vitest run src          # interface: 282 tests
+cd frontend && npm ci && npx vitest run src          # interface: 286 tests
 ```
 The tests use temporary folders and never touch your database. [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) has the results of earlier versions.
 
@@ -177,7 +177,7 @@ The repository can also be deployed to Vercel as a **read-only** copy with a fix
   - To set it up: in the Vercel dashboard open the project, then **Storage → Create → Blob**, connect it to the project, and redeploy.
   - To update it: build with `deploy/build_demo_db.py --from-db data/pyrosync.duckdb --platforms Terra,Aqua,N20,N21,SNPP --slim`, precompute `region:indonesia` (`pyrosync.aoi.ensure_members`), compress with `xz -9`, split into parts of at most 70 MB in `deploy/blob/db/`, update `deploy/blob/manifest.json` (its `prefix` carries the database checksum), commit and redeploy.
 - **To update the online copy with new data:** import locally, rebuild the database parts as described above, write the ready-made files again (`cd backend && ../.venv/bin/python -m pyrosync.cli packs --out ../frontend/public/record`), run `npm run build` in `frontend`, then commit and push. If you skip the ready-made files, the pages notice that the data differ and ask the server for everything, which is slower. The opening keeps its fixed example day.
-- Custom drawn or uploaded AOIs are kept in the function's temporary storage. After the function restarts, re-draw them.
+- An area that you draw or open is kept in your browser and in the function's temporary storage. After the function restarts, the page sends it again by itself, also before a download.
 - Deploying makes the demo **public** at its vercel.app address.
 
 ## Attribution

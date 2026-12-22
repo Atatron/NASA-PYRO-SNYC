@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import { useApi, type Region } from '../api'
 import { Answer, Finding, Page, Sheet } from '../atlas/Sheet'
+import { FileLink } from '../components/FileLink'
 import { changedFilters } from '../components/FilterPanel'
 import { ErrorNote } from '../components/ui'
 import { shortName } from '../globe/area'
@@ -30,7 +31,7 @@ function Rows({ files }: { files: Download[] }) {
     <ul>{files.map((f, i) => (
       <li key={f.id} className={`grid items-center gap-x-8 gap-y-1 py-3 text-sm md:grid-cols-[16rem_minmax(0,1fr)_11rem_7rem] ${i ? 'border-t border-line' : ''}`}>
         <b>{f.name}</b><span className="text-muted">{f.what}</span><span className="text-muted">{f.format}</span>
-        {f.href ? <a className="btn justify-self-start max-md:mt-2 md:justify-self-end" href={f.href} download data-testid={`download-${f.id}`} aria-label={`Download ${f.name}, ${f.format}`}>Download</a> : <span className="btn cursor-not-allowed justify-self-start opacity-45 max-md:mt-2 md:justify-self-end" aria-disabled="true">Download</span>}
+        {f.href ? <FileLink className="btn justify-self-start max-md:mt-2 md:justify-self-end" href={f.href} data-testid={`download-${f.id}`} aria-label={`Download ${f.name}, ${f.format}`}>Download</FileLink> : <span className="btn cursor-not-allowed justify-self-start opacity-45 max-md:mt-2 md:justify-self-end" aria-disabled="true">Download</span>}
       </li>))}</ul>
   )
 }

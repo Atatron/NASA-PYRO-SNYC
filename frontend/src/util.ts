@@ -87,13 +87,18 @@ export function cls(...xs: (string | false | null | undefined)[]): string {
   return xs.filter(Boolean).join(' ')
 }
 
-export function downloadBlob(data: BlobPart, filename: string, type: string) {
-  const url = URL.createObjectURL(new Blob([data], { type }))
+/** Starts a download as if a link had been clicked. An empty name leaves the choice to the server. */
+export function saveFrom(url: string, filename = '') {
   const a = document.createElement('a')
   a.href = url
   a.download = filename
   document.body.appendChild(a)
   a.click()
   a.remove()
+}
+
+export function downloadBlob(data: BlobPart, filename: string, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  saveFrom(url, filename)
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }

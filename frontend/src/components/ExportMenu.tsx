@@ -3,6 +3,7 @@ import { addressOf } from '../address'
 import { viewFiles } from '../files/downloads'
 import { useApp, viewConfig } from '../state'
 import { cls, downloadBlob } from '../util'
+import { FileLink } from './FileLink'
 import { PageLink } from './PageLink'
 import { Icon } from './ui'
 
@@ -22,7 +23,7 @@ export function ExportMenu({ onClose, className = 'absolute right-0 top-11 max-h
   return (
     <div ref={ref} role="menu" aria-label="Export" onKeyDown={(e) => e.key === 'Escape' && onClose()} className={cls(className, 'z-[1300] w-[340px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border border-edge bg-panel py-1.5 text-[13px] text-ink')}>
       {viewFiles(s).map((f) => f.href
-        ? <a key={f.id} role="menuitem" className={ITEM} href={f.href} download data-testid={`export-${f.id}`} onClick={close}><Icon name="download" />{text(f.name, `${f.what}. ${f.format}`)}</a>
+        ? <FileLink key={f.id} role="menuitem" className={ITEM} href={f.href} data-testid={`export-${f.id}`} onClick={close}><Icon name="download" />{text(f.name, `${f.what}. ${f.format}`)}</FileLink>
         : <div key={f.id} role="menuitem" aria-disabled="true" className={cls(ITEM, 'cursor-not-allowed text-muted hover:bg-transparent')}><Icon name="download" />{text(f.name, f.what)}</div>)}
       <button type="button" role="menuitem" className={ITEM} onClick={() => void copy()}><Icon name="link" />{text('Link to this view', 'Settings only. An area that you drew opens on this computer only.')}</button>
       <button type="button" role="menuitem" className={ITEM} onClick={() => { downloadBlob(JSON.stringify(viewConfig(useApp.getState()), null, 2), 'pyrosync_view.json', 'application/json'); onClose() }}><Icon name="file" />{text('Saved view', 'The same settings as a small file')}</button>
