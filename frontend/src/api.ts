@@ -179,6 +179,13 @@ export const remember = (url: string, answer: unknown) => { cache.set(url, answe
 
 export interface Q<T> { data: T | null; loading: boolean; error: string | null; url: string | null; retry?: () => void }
 
+/** What a section may show for a question: its own answer. The answer to the question before would stand under the wrong name. */
+export function answerTo<T>(state: Q<T>, url: string | null): Q<T> {
+  if (state.url === url) return state
+  const known = url !== null && cache.has(url)
+  return { data: known ? (cache.get(url) as T) : null, loading: url !== null && !known, error: null, url }
+}
+
 /** Returns data only for the CURRENT url: results of outdated requests are discarded. */
 export function useApi<T>(url: string | null): Q<T> {
   const [state, setState] = useState<Q<T>>({ data: null, loading: !!url, error: null, url: null })
@@ -199,7 +206,7 @@ export function useApi<T>(url: string | null): Q<T> {
     return () => ac.abort()
   }, [url, attempt])
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
-  return useMemo(() => ({ ...state, retry }), [state, retry])
+  return useMemo(() => ({ ...answerTo(state, url), retry }), [state, url, retry])
 }
 
 export async function postJSON<T>(url: string, body: unknown): Promise<T> {

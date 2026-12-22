@@ -32,11 +32,11 @@ function Tested({ d, area }: { d: AreaTest; area: string }) {
   return (
     <>
       <Finding lead={did ? keep(did) : plain(v.reason ?? 'This area has too few fires for a test. The harmonized values shown elsewhere use the ratios of all Indonesia.')}>{headline(r, area)}</Finding>
-      <p data-testid="fusion-gate" data-status={status} className="-mt-8 max-w-[68ch] text-[15px] leading-relaxed wide:-mt-14"><b className={cls(status !== 'passes' && 'text-[var(--c-warn-ink)]')}>{status === 'insufficient' ? 'Not tested.' : all.says}</b> The rules are the project's own. No agency has reviewed them, and nothing here is a forecast.</p>
+      <p data-testid="fusion-gate" data-status={status} className="-mt-8 max-w-[68ch] text-[15px] leading-relaxed wide:-mt-14"><b className={cls(status !== 'passes' && 'text-[var(--c-warn-ink)]')}>{status === 'insufficient' ? 'Not tested.' : all.says}</b> The rules are the project’s own. No agency has reviewed them, and nothing here is a forecast.</p>
 
       {n > 0 && d.left_out.available && (
         <Sheet open testid="years-without" title={sentence(closeTo(close, n, 'year'))}
-          lead="Every year is estimated with ratios from the years before it, as if Aqua had failed on New Year's Day. Close means 0.8 to 1.25 times what Aqua saw. Choose a year to see its days."
+          lead="Every year is estimated with ratios from the years before it, as if Aqua had failed on New Year’s Day. Close means 0.8 to 1.25 times what Aqua saw. Choose a year to see its days."
           notes={<><p>{plain(v.rolling_origin!.rule)}</p><p>The estimate of a day is the mean of the satellites that have a record that day, each multiplied by its own ratio. {r.reference_doc && plain(r.reference_doc)}</p><p>{plain(r.coverage.note)}</p></>}>
           <WithoutAqua v={v} left={d.left_out} />
         </Sheet>

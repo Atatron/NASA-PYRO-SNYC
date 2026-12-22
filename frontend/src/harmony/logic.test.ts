@@ -29,7 +29,7 @@ describe('the result in words', () => {
     expect(headline(report(validation(1.09, [1, 0.5, 0.5]), 'not_validated', ['roll_share']), 'this area')).toMatch(/^In this area the shared scale/)
     expect(failure(report(validation(1, [0.5, 0.5]), 'not_validated', ['roll_share']))).toBe('none of 2 years comes close to Aqua')
     expect(failure(report(validation(1, [1, 1, 0.5]), 'not_validated', ['roll_share']))).toBe('only 2 of 3 years come close to Aqua')
-    expect(failure(report(validation(0.72, [1]), 'not_validated', ['level', 'high_activity']))).toBe("the others recover 72% of Aqua's count")
+    expect(failure(report(validation(0.72, [1]), 'not_validated', ['level', 'high_activity']))).toBe('the others recover 72% of Aqua’s count')
     expect(failure(report(validation(1, [1], 0.45), 'not_validated', ['high_activity']))).toBe('on its worst fire days the estimate is 0.45 times what Aqua saw')
     expect(failure(report(validation(1, [1, 0.53]), 'not_validated', ['roll_hard']))).toBe('the estimate for 2014 is 0.53 times what Aqua saw')
     expect(failure(report(validation(1, [1]), 'not_validated', ['transitions']))).toBe('the level jumps when a satellite joins')
