@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { download } from './net'
 
 type Step = number | 'hang' | 'break' // bytes to send, or what happens instead
-const asked: { credentials?: string; range: string | null; signal: AbortSignal }[] = []
+const asked: { credentials?: string; cache?: string; range: string | null; signal: AbortSignal }[] = []
 
 /** A network whose tries follow a script: every try sends its steps, one per second. */
 function network(...tries: { status?: number; steps: Step[]; silent?: boolean }[]) {
   vi.stubGlobal('fetch', vi.fn((_: string, init: RequestInit = {}) => {
     const { status = 200, steps, silent } = tries[Math.min(asked.length, tries.length - 1)], signal = init.signal ?? new AbortController().signal
-    asked.push({ credentials: init.credentials, range: new Headers(init.headers).get('range'), signal })
+    asked.push({ credentials: init.credentials, cache: init.cache, range: new Headers(init.headers).get('range'), signal })
     const cut = (fail: (e: Error) => void) => signal.addEventListener('abort', () => fail(new DOMException('aborted', 'AbortError')))
     if (silent) return new Promise((_, no) => cut(no))
     let i = 0
@@ -59,6 +59,12 @@ describe('download', () => {
   it('asks again when an answer stops half way, and does not mix the two halves', async () => {
     network({ steps: [2, 'hang'] }, { steps: [1, 4] })
     expect([...new Uint8Array(await (await run(download('/a.bin'))).body.arrayBuffer())]).toEqual([1, 2, 2, 2, 2])
+  })
+
+  it('does not let the browser join a second try to the download that hangs', async () => {
+    network({ steps: [2, 'hang'] }, { steps: [1] })
+    await run(download('/a.bin'))
+    expect(asked.map((a) => a.cache)).toEqual(['default', 'reload']) // 'reload' starts afresh and still keeps the file for the next visit
   })
 
   it('waits for a slow line as long as something arrives', async () => {
