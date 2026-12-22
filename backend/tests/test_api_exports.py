@@ -8,6 +8,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
+from pyrosync import exports
 from pyrosync import query as Q
 from pyrosync.api import app
 from pyrosync.config import get_settings
@@ -59,6 +60,29 @@ def test_observations_export_matches_points_and_filters(api):
     assert all(r["type_code"] == "0" for r in rows)
     assert all(len(r["acq_hhmm"]) == 4 for r in rows)
     assert json.loads(files["manifest.json"])["row_count"] == 5
+
+
+def test_single_records_are_sent_in_parts_and_make_the_same_file(api):
+    f = Q.Filters(start=date(2023, 9, 14), end=date(2023, 9, 16), types=["0", "2", "unknown"])
+    whole, parts = (list(exports.observations_zip(f, f.start, f.end, at_once=n)) for n in (1000, 2))
+    assert len(whole) == 2 and len(parts) == 5  # 7 records: four times two or fewer, and the end of the ZIP
+    one, many = unzip(b"".join(whole)), unzip(b"".join(parts))
+    assert one["observations.csv"] == many["observations.csv"] and zipfile.ZipFile(io.BytesIO(b"".join(parts))).testzip() is None
+    rows = list(csv.DictReader(io.StringIO(many["observations.csv"])))
+    assert len(rows) == 7 and {r["acq_timestamp_utc"] for r in rows} == {"2023-09-15T04:02:00Z", "2023-09-15T05:45:00Z", "2023-09-16T05:45:00Z"}
+
+
+def test_an_export_without_records_still_has_its_heading(api):
+    files = unzip(api.get(f"/api/export/observations.zip?{QS}&window_start=2023-09-14&window_end=2023-09-14").content)
+    assert files["observations.csv"].startswith("rid,acq_date,") and files["observations.csv"].count("\n") == 1
+
+
+def test_the_online_copy_limits_the_records_in_one_file(api, monkeypatch):
+    monkeypatch.setattr(get_settings(), "export_max_rows", 4)
+    r = api.get(f"/api/export/observations.zip?{QS}&window_start=2023-09-15&window_end=2023-09-15")
+    assert r.status_code == 422 and "hold 5 records" in r.json()["detail"] and "at most 4" in r.json()["detail"]
+    monkeypatch.setattr(get_settings(), "export_max_rows", 5)
+    assert api.get(f"/api/export/observations.zip?{QS}&window_start=2023-09-15&window_end=2023-09-15").status_code == 200
 
 
 def test_grid_geojson_matches_frame(api):

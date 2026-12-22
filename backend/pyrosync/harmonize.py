@@ -28,18 +28,20 @@ Stage 3 — Statistical calibration
 from __future__ import annotations
 
 import math
-import uuid
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
 from typing import Literal
 
 import numpy as np
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from . import cache
+from . import columns as C
 from . import normalize as N
 from .config import PROCESSING_VERSION
 from .db import cursor, get_revision
-from .query import Filters, filter_disclosure, filtered_sql
+from .events import CLASSES, Events, Units, greedy_match, observe  # noqa: F401  (greedy_match is part of this module's interface)
+from .query import Filters, filter_disclosure
 
 METHOD_VERSION = "pyrosync-harmonize-1.0"
 EVENT_GAP_MIN = 20          # minutes; MODIS/VIIRS orbits are ~100 min apart, granules 5–6 min
@@ -101,97 +103,15 @@ class HarmonizeConfig(BaseModel):
         return self.model_dump(mode="json")
 
 
-# ------------------------------------------------------------------ stage 1 + 2 (SQL)
-def _cell_expr(g: float) -> tuple[str, str, int]:
-    r = int(round(g * 100000))
-    ncols = 36_000_000 // r
-    nrows = 18_000_000 // r
-    ci = f"least((o.lon_e5::BIGINT + 18000000) // {r}, {ncols - 1})"
-    cj = f"least((o.lat_e5::BIGINT + 9000000) // {r}, {nrows - 1})"
-    return ci, cj, ncols
-
-
+# ------------------------------------------------------------------ stage 1 + 2 (see events.py)
 def _sensor_filters(f: Filters, cfg: HarmonizeConfig) -> Filters:
     plats = list(cfg.modis_platforms) + [VIIRS_SERIES_PLATFORM[cfg.viirs_series]]
     return f.model_copy(update={"platforms": plats})
 
 
-def _build_events(cur, f: Filters, cfg: HarmonizeConfig, tag: str) -> None:
-    """Temp table ev_<tag>: one row per observation event (sensor, platform, cell, event number)."""
-    ff = _sensor_filters(f, cfg)
-    sql, params = filtered_sql(ff)
-    ci, cj, ncols = _cell_expr(cfg.unit_grid)
-    g = cfg.unit_grid
-    cur.execute(f"""CREATE TEMP TABLE ev_{tag} AS
-        WITH p AS (
-            SELECT CASE WHEN o.instrument = 'MODIS' THEN 'M' ELSE 'V' END AS sensor, o.platform, {ci} AS ci, {cj} AS cj,
-                   o.rid, o.acq_ts, coalesce(o.frp, 0) AS frp, o.frp IS NULL AS frp_missing
-            FROM ({sql}) o),
-        q AS (
-            SELECT *, CASE WHEN lag(acq_ts) OVER w IS NULL
-                            OR acq_ts - lag(acq_ts) OVER w > INTERVAL {EVENT_GAP_MIN} MINUTE THEN 1 ELSE 0 END AS newev
-            FROM p WINDOW w AS (PARTITION BY sensor, platform, ci, cj ORDER BY acq_ts, rid)),
-        r AS (
-            SELECT *, sum(newev) OVER (PARTITION BY sensor, platform, ci, cj ORDER BY acq_ts, rid ROWS UNBOUNDED PRECEDING) AS evn FROM q)
-        SELECT sensor, platform, ci, cj, ci + cj * {ncols} AS cid, evn,
-               min(acq_ts) AS t0, max(acq_ts) AS t1, count(*) AS n, sum(frp) AS frp_sum, count(*) FILTER (WHERE frp_missing) AS frp_missing_n,
-               -180 + (ci + 0.5) * {g} AS clon, -90 + (cj + 0.5) * {g} AS clat
-        FROM r GROUP BY sensor, platform, ci, cj, evn""", params)
-    cur.execute(f"""CREATE TEMP TABLE evn_{tag} AS
-        SELECT row_number() OVER (ORDER BY sensor, t0, cid, platform) AS id, * FROM ev_{tag}""")
-    cur.execute(f"DROP TABLE ev_{tag}")
-
-
-def _candidate_pairs(cur, cfg: HarmonizeConfig, tag: str) -> list[tuple]:
-    tol = cfg.tolerance_min
-    return cur.execute(f"""
-        SELECT m.id, v.id, abs(epoch(v.t0) - epoch(m.t0)) AS dt, m.t0, v.t0, m.cid
-        FROM evn_{tag} m JOIN evn_{tag} v
-          ON m.cid = v.cid AND m.sensor = 'M' AND v.sensor = 'V'
-         AND v.t0 BETWEEN m.t0 - INTERVAL {tol} MINUTE AND m.t0 + INTERVAL {tol} MINUTE
-        ORDER BY dt, m.t0, v.t0, m.cid, m.id, v.id""").fetchall()
-
-
-def greedy_match(pairs: list[tuple]) -> list[tuple]:
-    """One-to-one deterministic matching. `pairs` must already be sorted by priority; first come, first served."""
-    used_m: set = set()
-    used_v: set = set()
-    out = []
-    for p in pairs:
-        mid, vid = p[0], p[1]
-        if mid in used_m or vid in used_v:
-            continue
-        used_m.add(mid)
-        used_v.add(vid)
-        out.append(p)
-    return out
-
-
-def _proxy_flags(cur, f: Filters, cfg: HarmonizeConfig, tag: str) -> None:
-    """For every event, does the OTHER instrument report any detection nearby in time and space?
-
-    Uses all non-superseded detections of the selected platforms (any quality, any type, no AOI clip),
-    because a swath is far larger than any AOI. Spatial test: |Δlat| and |Δlon| ≤ radius (degrees)."""
-    tol = cfg.tolerance_min
-    rad = cfg.evidence_radius_deg
-    plats = list(cfg.modis_platforms) + [VIIRS_SERIES_PLATFORM[cfg.viirs_series]]
-    ph = ",".join("?" * len(plats))
-    cur.execute(f"""CREATE TEMP TABLE pp_{tag} AS
-        SELECT CASE WHEN instrument = 'MODIS' THEN 'M' ELSE 'V' END AS sensor, acq_ts AS t,
-               floor(lat * 2) / 2 + 0.25 AS la, floor(lon * 2) / 2 + 0.25 AS lo
-        FROM observations
-        WHERE NOT superseded AND platform IN ({ph}) AND acq_date BETWEEN ? AND ?
-        GROUP BY ALL""", plats + [f.start - timedelta(days=1), f.end + timedelta(days=1)])
-    # Set-based search: time buckets of width = tolerance, so a partner within ±tol is always in bucket b-1, b or b+1.
-    w = tol * 60
-    cur.execute(f"""CREATE TEMP TABLE px_{tag} AS
-        WITH e AS (SELECT id, sensor, t0, clat, clon, CAST(floor(epoch(t0) / {w}) AS BIGINT) AS b FROM evn_{tag}),
-             ek AS (SELECT e.*, e.b + k.o AS bb, CASE WHEN e.sensor = 'M' THEN 'V' ELSE 'M' END AS other
-                    FROM e CROSS JOIN (VALUES (-1), (0), (1)) k(o)),
-             p AS (SELECT sensor, t, la, lo, CAST(floor(epoch(t) / {w}) AS BIGINT) AS b FROM pp_{tag})
-        SELECT DISTINCT ek.id FROM ek JOIN p ON p.sensor = ek.other AND p.b = ek.bb
-        WHERE abs(epoch(p.t) - epoch(ek.t0)) <= {w}
-          AND abs(p.la - ek.clat) <= {rad + 0.25} AND abs(p.lo - ek.clon) <= {rad + 0.25}""")
+def compare_events(f: Filters, cfg: HarmonizeConfig) -> Events:
+    """Observation events, one-to-one matches and evidence nearby for one configuration."""
+    return observe(_sensor_filters(f, cfg), cfg, EVENT_GAP_MIN)
 
 
 # ------------------------------------------------------------------ stage 3 (numerics)
@@ -291,14 +211,14 @@ def assess_validity(stage3: dict, cfg: HarmonizeConfig) -> dict:
     }
 
 
+def split_position(n: int, test_fraction: float) -> int:
+    """Of `n` units in time order, the one whose UTC day opens the held-out period. All units of that day are held out."""
+    return min(max(int(math.ceil(n * (1 - test_fraction))), 1), n - 1)
+
+
 def chronological_split(dates: list[date], test_fraction: float, split_date: date | None) -> date:
     """First UTC day of the held-out (test) period. All units of one day fall on the same side."""
-    if split_date is not None:
-        return split_date
-    ds = sorted(dates)
-    target = int(math.ceil(len(ds) * (1 - test_fraction)))
-    target = min(max(target, 1), len(ds) - 1)
-    return ds[target]
+    return split_date if split_date is not None else sorted(dates)[split_position(len(dates), test_fraction)]
 
 
 # ------------------------------------------------------------------ orchestration
@@ -314,68 +234,40 @@ def harmonize(f: Filters, cfg: HarmonizeConfig, include_units: bool = False) -> 
 
 
 def _harmonize(f: Filters, cfg: HarmonizeConfig, include_units: bool) -> dict:
-    out, ex = _run(f, cfg)
-    if include_units:
-        out["units"] = ex["model_units"]
-    return out
+    run = _run(f, cfg)
+    return run.report | {"units": run.units} if include_units else run.report
 
 
-def _run(f: Filters, cfg: HarmonizeConfig) -> tuple[dict, dict]:
-    """One complete three-stage run. Returns (report, extras); extras holds the events, matches and units for applications."""
-    tag = uuid.uuid4().hex[:10]
+@dataclass(frozen=True)
+class Run:
+    """One complete three-stage run: the report, the events with their matches, and the units the model was fitted on."""
+    report: dict
+    events: Events
+    units: Units
+
+
+def _class_counts(e: Events) -> dict[str, int]:
+    alone = np.ones(len(e), bool)
+    alone[e.m] = alone[e.v] = False
+    counts = {k: 0 for k in CLASS_DOC} | {"matched": len(e.m)}
+    for sensor, name in enumerate(("modis", "viirs")):
+        mine = alone & (e.sensor == sensor)
+        proxy = int(np.count_nonzero(mine & e.near))
+        counts |= {f"{name}_only_proxy": proxy, f"{name}_only_no_evidence": int(np.count_nonzero(mine)) - proxy}
+    return counts
+
+
+def _run(f: Filters, cfg: HarmonizeConfig) -> Run:
     rev = get_revision()
     vplat = VIIRS_SERIES_PLATFORM[cfg.viirs_series]
+    ev = compare_events(f, cfg)
     with cursor() as cur:
-        try:
-            _build_events(cur, f, cfg, tag)
-            pairs = _candidate_pairs(cur, cfg, tag)
-            matched = greedy_match(pairs)
-            _proxy_flags(cur, f, cfg, tag)
-            events = cur.execute(f"""SELECT e.id, e.sensor, e.platform, e.cid, e.ci, e.cj, e.t0, e.n, e.frp_sum, e.frp_missing_n, e.clon, e.clat,
-                       x.id IS NOT NULL AS proxy
-                FROM evn_{tag} e LEFT JOIN px_{tag} x ON x.id = e.id ORDER BY e.id""").fetchall()
-            present = cur.execute("SELECT DISTINCT platform FROM observations WHERE NOT superseded").fetchall()
-        finally:
-            for t in ("ev", "evn", "pp", "px"):
-                cur.execute(f"DROP TABLE IF EXISTS {t}_{tag}")
-    present_plats = {r[0] for r in present}
-    ev = {r[0]: r for r in events}
-    n_events = {"modis": sum(1 for r in events if r[1] == "M"), "viirs": sum(1 for r in events if r[1] == "V")}
-    used_m = {p[0] for p in matched}
-    used_v = {p[1] for p in matched}
-    val = (lambda r: float(r[7])) if cfg.metric == "detections" else (lambda r: float(r[8] or 0.0))
-
-    units: list[dict] = []
-    for mid, vid, dt, mt, vt, cid in matched:
-        m, v = ev[mid], ev[vid]
-        units.append({"class": "matched", "cid": cid, "ci": m[4], "cj": m[5], "lon": m[10], "lat": m[11], "modis_platform": m[2],
-                      "t_modis": mt, "t_viirs": vt, "dt_min": dt / 60.0, "M": val(m), "V": val(v), "M_n": m[7], "V_n": v[7]})
-    counts = {k: 0 for k in CLASS_DOC}
-    counts["matched"] = len(matched)
-    for r in events:
-        if r[1] == "M" and r[0] not in used_m:
-            cls = "modis_only_proxy" if r[12] else "modis_only_no_evidence"
-            counts[cls] += 1
-            if cls == "modis_only_proxy":
-                units.append({"class": cls, "cid": r[3], "ci": r[4], "cj": r[5], "lon": r[10], "lat": r[11], "modis_platform": r[2],
-                              "t_modis": r[6], "t_viirs": None, "dt_min": None, "M": val(r), "V": 0.0, "M_n": r[7], "V_n": 0})
-        elif r[1] == "V" and r[0] not in used_v:
-            cls = "viirs_only_proxy" if r[12] else "viirs_only_no_evidence"
-            counts[cls] += 1
-            if cls == "viirs_only_proxy":
-                units.append({"class": cls, "cid": r[3], "ci": r[4], "cj": r[5], "lon": r[10], "lat": r[11], "modis_platform": None,
-                              "t_modis": None, "t_viirs": r[6], "dt_min": None, "M": 0.0, "V": val(r), "M_n": 0, "V_n": r[7]})
-    for u in units:
-        t = u["t_modis"] if u["t_modis"] is not None else u["t_viirs"]
-        u["t"] = t
-        u["date"] = t.date()
-    units.sort(key=lambda u: (u["t"], u["cid"], u["class"]))
-
+        present_plats = {r[0] for r in cur.execute("SELECT DISTINCT platform FROM observations WHERE NOT superseded").fetchall()}
+    n_viirs = int(np.count_nonzero(ev.sensor))
+    n_events = {"modis": len(ev) - n_viirs, "viirs": n_viirs}
     use_classes = {"matched"} if cfg.unit_set == "matched" else {"matched", "viirs_only_proxy", "modis_only_proxy"}
-    model_units = [u for u in units if u["class"] in use_classes]
-
-    dts = [u["dt_min"] for u in units if u["class"] == "matched"]
-    dt_hist = _histogram(dts, cfg.tolerance_min)
+    units = Units(ev, cfg.metric == "frp_sum", cfg.unit_grid, use_classes)
+    dts = ev.dt.astype(float)
 
     stage1 = {
         "unit": f"Observation event of one platform in one {cfg.unit_grid}° WGS84 grid cell",
@@ -389,8 +281,9 @@ def _run(f: Filters, cfg: HarmonizeConfig) -> tuple[dict, dict]:
     stage2 = {
         "modis_platforms": cfg.modis_platforms, "viirs_series": cfg.viirs_series, "viirs_platform": vplat,
         "tolerance_min": cfg.tolerance_min, "event_gap_min": EVENT_GAP_MIN, "evidence_radius_deg": cfg.evidence_radius_deg,
-        "events": n_events, "candidate_pairs": len(pairs), "class_counts": counts, "class_doc": CLASS_DOC,
-        "dt_minutes": {"histogram": dt_hist, "median": _median(dts), "max": max(dts) if dts else None},
+        "events": n_events, "candidate_pairs": ev.candidates, "class_counts": _class_counts(ev), "class_doc": CLASS_DOC,
+        "dt_minutes": {"histogram": _histogram(dts, cfg.tolerance_min), "median": float(np.median(dts)) if len(dts) else None,
+                       "max": float(dts.max()) if len(dts) else None},
         "matching_rule": f"Events: consecutive acquisitions of one platform in one cell ≤ {EVENT_GAP_MIN} min apart. Candidate pair: MODIS and VIIRS "
                          f"events in the same cell with |Δt| ≤ {cfg.tolerance_min} min (event time = first acquisition). One-to-one greedy "
                          "matching by (|Δt|, MODIS time, VIIRS time, cell): deterministic and independent of input order.",
@@ -401,7 +294,7 @@ def _run(f: Filters, cfg: HarmonizeConfig) -> tuple[dict, dict]:
         stage2["warning"] = ("Terra crosses the equator at about 10:30/22:30 local time and VIIRS at about 13:30/01:30, so few or no Terra–VIIRS "
                              "events fall within a short tolerance. Aqua is the near-simultaneous partner for VIIRS.")
 
-    stage3 = _calibrate(model_units, cfg)
+    stage3 = _calibrate(units, cfg)
     validity = assess_validity(stage3, cfg)
 
     out = {
@@ -420,10 +313,14 @@ def _run(f: Filters, cfg: HarmonizeConfig) -> tuple[dict, dict]:
         ],
     }
     out["validity"] = validity
-    return out, {"events": events, "matched": matched, "units": units, "model_units": model_units}
+    return Run(out, ev, units)
 
 
-def _calibrate(units: list[dict], cfg: HarmonizeConfig) -> dict:
+def _day(number: int) -> str:
+    return C.date_of(int(number)).isoformat()
+
+
+def _calibrate(units: Units, cfg: HarmonizeConfig) -> dict:
     res: dict = {"equation": "ln(1 + M_i) = α + β ln(1 + V_i) + ε_i",
                  "prediction": "M̂_i = max(0, exp(α̂ + β̂ ln(1 + V_i)) − 1)",
                  "estimator": "Ordinary least squares on the training (earlier) period only",
@@ -432,23 +329,20 @@ def _calibrate(units: list[dict], cfg: HarmonizeConfig) -> dict:
         res.update(status="insufficient", reason=f"Only {len(units)} comparison units; at least {MIN_TRAIN_UNITS + MIN_TEST_UNITS} are needed "
                    f"({MIN_TRAIN_UNITS} training + {MIN_TEST_UNITS} held-out). Widen the dates or AOI, or increase the tolerance.")
         return res
-    dates = [u["date"] for u in units]
-    split = chronological_split(dates, cfg.test_fraction, cfg.split_date)
-    train = [u for u in units if u["date"] < split]
-    test = [u for u in units if u["date"] >= split]
-    for u in units:
-        u["set"] = "train" if u["date"] < split else "test"
-    res["split"] = {"test_starts": split.isoformat(), "rule": "Chronological hold-out: units on or after this UTC day are held out; "
+    split = C.day_number(cfg.split_date) if cfg.split_date is not None else int(units.day[split_position(len(units), cfg.test_fraction)])
+    n_train = int(np.searchsorted(units.day, split))  # units are in time order
+    n_test = len(units) - n_train
+    units.test = units.day >= split
+    res["split"] = {"test_starts": _day(split), "rule": "Chronological hold-out: units on or after this UTC day are held out; "
                     "no random shuffling, and no unit of one day appears on both sides.",
-                    "train_period": [train[0]["date"].isoformat(), train[-1]["date"].isoformat()] if train else None,
-                    "test_period": [test[0]["date"].isoformat(), test[-1]["date"].isoformat()] if test else None,
-                    "n_train": len(train), "n_test": len(test), "requested_test_fraction": cfg.test_fraction if cfg.split_date is None else None}
-    if len(train) < MIN_TRAIN_UNITS or len(test) < MIN_TEST_UNITS:
-        res.update(status="insufficient", reason=f"Split gives {len(train)} training and {len(test)} held-out units; at least "
+                    "train_period": [_day(units.day[0]), _day(units.day[n_train - 1])] if n_train else None,
+                    "test_period": [_day(units.day[n_train]), _day(units.day[-1])] if n_test else None,
+                    "n_train": n_train, "n_test": n_test, "requested_test_fraction": cfg.test_fraction if cfg.split_date is None else None}
+    if n_train < MIN_TRAIN_UNITS or n_test < MIN_TEST_UNITS:
+        res.update(status="insufficient", reason=f"Split gives {n_train} training and {n_test} held-out units; at least "
                    f"{MIN_TRAIN_UNITS} and {MIN_TEST_UNITS} are needed.")
         return res
-    vtr = np.array([u["V"] for u in train]); mtr = np.array([u["M"] for u in train])
-    vte = np.array([u["V"] for u in test]); mte = np.array([u["M"] for u in test])
+    vtr, mtr, vte, mte = units.V[:n_train], units.M[:n_train], units.V[n_train:], units.M[n_train:]
     try:
         fit = fit_loglog(vtr, mtr)
     except ValueError as e:
@@ -457,16 +351,14 @@ def _calibrate(units: list[dict], cfg: HarmonizeConfig) -> dict:
     res["fit"] = fit
     a, b = fit["alpha"], fit["beta"]
     pte = predict(a, b, vte)
-    ptr = predict(a, b, vtr)
     unadj = error_metrics(vte, mte)
     cal = error_metrics(pte, mte)
-    mean_baseline = error_metrics(np.full(len(mte), float(mtr.mean())), mte)
-    median_baseline = error_metrics(np.full(len(mte), float(np.median(mtr))), mte)
     res["evaluation"] = {
-        "held_out": {"unadjusted": unadj, "calibrated": cal, "training_mean_reference": mean_baseline,
-                     "training_median_reference": median_baseline,
+        "held_out": {"unadjusted": unadj, "calibrated": cal,
+                     "training_mean_reference": error_metrics(np.full(len(mte), float(mtr.mean())), mte),
+                     "training_median_reference": error_metrics(np.full(len(mte), float(np.median(mtr))), mte),
                      "improvement_vs_unadjusted": improvement(unadj, cal)},
-        "training": {"unadjusted": error_metrics(vtr, mtr), "calibrated": error_metrics(ptr, mtr)},
+        "training": {"unadjusted": error_metrics(vtr, mtr), "calibrated": error_metrics(predict(a, b, vtr), mtr)},
         "definitions": {"mae": "mean |prediction − MODIS|", "rmse": "sqrt(mean (prediction − MODIS)²)",
                         "mbe": "mean (prediction − MODIS); positive = overestimates the MODIS-scale value",
                         "unadjusted": "the raw VIIRS value used directly as the MODIS-scale estimate (M̂ = V)",
@@ -477,63 +369,51 @@ def _calibrate(units: list[dict], cfg: HarmonizeConfig) -> dict:
                                  f"M̂ low. The Duan smearing factor on the training residuals is {fit['duan_smearing_factor']:.3f}; it is reported "
                                  "for transparency and NOT applied, so the prediction follows the stated equation exactly.",
     }
-    res["bins"] = _bins(test, a, b)
-    res["daily_test"] = _daily_test(test, a, b)
-    res["scatter"] = _scatter(units, a, b)
-    res["curve"] = [{"V": float(v), "M_hat": float(predict(a, b, np.array([v]))[0])} for v in _curve_points(units)]
+    res["bins"] = _bins(vte, mte, pte)
+    res["daily_test"] = _daily_test(units.day[n_train:], mte, vte, pte)
+    res["scatter"] = _scatter(units)
+    res["curve"] = [{"V": float(v), "M_hat": float(predict(a, b, np.array([v]))[0])} for v in _curve_points(units.V)]
     return res
 
 
-def _bins(test: list[dict], a: float, b: float) -> list[dict]:
+def _bins(v: np.ndarray, m: np.ndarray, p: np.ndarray) -> list[dict]:
     edges = [(0, 0), (1, 1), (2, 3), (4, 7), (8, 15), (16, 31), (32, math.inf)]
     out = []
     for lo, hi in edges:
-        sel = [u for u in test if lo <= u["V"] <= hi] if hi != math.inf else [u for u in test if u["V"] >= lo]
-        if not sel:
+        sel = (v >= lo) & (v <= hi)
+        if not sel.any():
             continue
-        v = np.array([u["V"] for u in sel]); m = np.array([u["M"] for u in sel])
-        p = predict(a, b, v)
-        out.append({"V_range": f"{lo}" if lo == hi else (f"{lo}–{hi}" if hi != math.inf else f"≥{lo}"), "n": len(sel),
-                    "mean_V": float(v.mean()), "mean_M": float(m.mean()), "mean_M_hat": float(p.mean())})
+        out.append({"V_range": f"{lo}" if lo == hi else (f"{lo}–{hi}" if hi != math.inf else f"≥{lo}"), "n": int(np.count_nonzero(sel)),
+                    "mean_V": float(v[sel].mean()), "mean_M": float(m[sel].mean()), "mean_M_hat": float(p[sel].mean())})
     return out
 
 
-def _daily_test(test: list[dict], a: float, b: float) -> list[dict]:
-    agg: dict = {}
-    for u in test:
-        d = agg.setdefault(u["date"], [0.0, 0.0, 0.0, 0])
-        d[0] += u["M"]; d[1] += u["V"]; d[2] += float(predict(a, b, np.array([u["V"]]))[0]); d[3] += 1
-    return [{"date": k.isoformat(), "M": v[0], "V": v[1], "M_hat": v[2], "units": v[3]} for k, v in sorted(agg.items())]
+def _daily_test(day: np.ndarray, m: np.ndarray, v: np.ndarray, p: np.ndarray) -> list[dict]:
+    days, of = np.unique(day, return_inverse=True)
+    sums = [np.bincount(of, weights=x).tolist() for x in (m, v, p)]
+    return [{"date": _day(d), "M": a, "V": b, "M_hat": c, "units": n}
+            for d, a, b, c, n in zip(days, *sums, np.bincount(of).tolist())]
 
 
-def _scatter(units: list[dict], a: float, b: float) -> list[dict]:
+def _scatter(units: Units) -> list[dict]:
     step = max(1, math.ceil(len(units) / SCATTER_MAX))
-    return [{"V": u["V"], "M": u["M"], "set": u.get("set"), "class": u["class"], "date": u["date"].isoformat()} for u in units[::step]]
+    return [{"V": float(units.V[i]), "M": float(units.M[i]), "set": "test" if units.test[i] else "train", "class": CLASSES[units.kind[i]],
+             "date": _day(units.day[i])} for i in range(0, len(units), step)]
 
 
-def _curve_points(units: list[dict]) -> list[float]:
-    vmax = max((u["V"] for u in units), default=1.0)
+def _curve_points(v: np.ndarray) -> list[float]:
+    vmax = float(v.max()) if len(v) else 1.0
     pts = sorted({0.0, *[float(x) for x in np.unique(np.round(np.geomspace(1, max(vmax, 1.0), 40)))]})
     return pts
 
 
-def _histogram(xs: list[float], tol: int) -> list[dict]:
+def _histogram(xs: np.ndarray, tol: int) -> list[dict]:
     if tol <= 0:
         return []
     width = 5 if tol <= 60 else 10
-    bins = [{"from_min": i, "to_min": min(i + width, tol), "n": 0} for i in range(0, tol, width)]
-    for x in xs:
-        k = min(int(x // width), len(bins) - 1)
-        bins[k]["n"] += 1
-    return bins
-
-
-def _median(xs: list[float]) -> float | None:
-    if not xs:
-        return None
-    s = sorted(xs)
-    n = len(s)
-    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+    starts = range(0, tol, width)
+    n = np.bincount(np.minimum(xs // width, len(starts) - 1).astype(np.int64), minlength=len(starts))
+    return [{"from_min": i, "to_min": min(i + width, tol), "n": int(k)} for i, k in zip(starts, n)]
 
 
 # ------------------------------------------------------------------ report / export

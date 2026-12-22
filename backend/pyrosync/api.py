@@ -9,14 +9,14 @@ import time
 import uuid
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, ValidationError
 
 from . import aoi as A
 from . import analysis as AN
@@ -25,7 +25,11 @@ from . import insights as INS
 from . import live as LIVE
 from . import query as Q
 from .config import APP_VERSION, PROCESSING_VERSION, PROJECT_ROOT, get_settings
-from .db import get_revision
+from .db import ArchiveUnavailable, get_revision
+
+Day = Annotated[date, AfterValidator(Q.check_day)]
+ShownDay = Annotated[date, Query(alias="date"), AfterValidator(Q.check_day)]
+Year = Annotated[int, AfterValidator(Q.check_year)]
 
 app = FastAPI(title="PyroSync API", version=APP_VERSION,
               description="Local API for PyroSync — fire history, in context. Independent prototype; not an official NASA application.")
@@ -36,6 +40,11 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 @app.exception_handler(A.AOIError)
 async def _aoi_err(_: Request, e: A.AOIError):
     return JSONResponse(status_code=422, content={"detail": str(e), "kind": "aoi"})
+
+
+@app.exception_handler(ArchiveUnavailable)
+async def _archive_err(_: Request, e: ArchiveUnavailable):
+    return JSONResponse(status_code=503, content={"detail": str(e)}, headers={"Retry-After": "30", "Cache-Control": "no-store"})
 
 
 @app.exception_handler(ValueError)
@@ -62,7 +71,7 @@ async def _server_err(request: Request, e: Exception):
     ref = uuid.uuid4().hex[:10]
     frames = traceback.extract_tb(e.__traceback__)[-4:]
     where = " <- ".join(f"{fr.filename.rsplit('/', 2)[-1]}:{fr.lineno} {fr.name}" for fr in reversed(frames))
-    logging.getLogger("pyrosync").error(_redact(f"pyrosync 500 ref={ref} {request.url.path} {type(e).__name__}: {str(e)[:400]} at {where}"))
+    logging.getLogger("pyrosync").error(_redact(f"pyrosync 500 ref={ref} {request.url.path} {type(e).__name__}: {_redact(str(e))[:400]} at {where}"))
     return JSONResponse(status_code=500, content={"detail": f"Internal error (reference {ref}). The server log has the details.", "ref": ref})
 
 
@@ -138,6 +147,29 @@ def _guard_readonly() -> None:
         raise HTTPException(403, READONLY_MSG)
 
 
+PUBLIC_BODY = 4_500_000  # bytes; the limit of the host that runs the demo
+
+
+class _TakesOnlyOutlines:
+    """A public copy refuses everything that is sent to it, except outlines of a moderate size, before the body is read."""
+
+    def __init__(self, asgi) -> None:
+        self.asgi = asgi
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST" or not get_settings().readonly:
+            return await self.asgi(scope, receive, send)
+        if scope["path"] != "/api/aoi":
+            return await JSONResponse({"detail": READONLY_MSG}, 403)(scope, receive, send)
+        size = dict(scope["headers"]).get(b"content-length", b"")
+        if not size.isdigit() or int(size) > PUBLIC_BODY:
+            return await JSONResponse({"detail": f"This outline takes more than {PUBLIC_BODY / 1e6:g} MB. Simplify it first."}, 413)(scope, receive, send)
+        await self.asgi(scope, receive, send)
+
+
+app.add_middleware(_TakesOnlyOutlines)
+
+
 @app.get("/api/inventory")
 def inventory():
     return Q.inventory()
@@ -184,14 +216,14 @@ def daily(request: Request, fused: bool = False):
 
 
 @app.get("/api/frame")
-def frame(request: Request, date_: date = Query(alias="date"), mode: int = 1, bbox: str | None = None, limit: int = 30000):
+def frame(request: Request, date_: ShownDay, mode: int = 1, bbox: str | None = None, limit: int = 30000):
     if mode not in (1, 7, 30):
         raise HTTPException(422, "mode must be 1, 7 or 30")
     return Q.frame_cells(F(request), date_, mode, _bbox(bbox), min(max(limit, 1), 100000))
 
 
 @app.get("/api/observations")
-def observations(request: Request, window_start: date, window_end: date, bbox: str | None = None, limit: int = 500, offset: int = 0,
+def observations(request: Request, window_start: Day, window_end: Day, bbox: str | None = None, limit: int = 500, offset: int = 0,
                  include_filtered_out: bool = False):
     if (window_end - window_start).days > 400:
         raise HTTPException(422, "observation table windows are limited to 400 days; use the CSV export for more")
@@ -217,12 +249,12 @@ def rankings(request: Request, series: str = "VIIRS_N20", metric: Metric = "cell
 
 
 @app.get("/api/compare")
-def compare(request: Request, year: int, reference_year: int, series: str = "VIIRS_N20", metric: Metric = "cells"):
+def compare(request: Request, year: Year, reference_year: Year, series: str = "VIIRS_N20", metric: Metric = "cells"):
     return AN.year_compare(F(request), series, metric, year, reference_year)
 
 
 @app.get("/api/baseline")
-def baseline(request: Request, series: str = "VIIRS_N20", metric: Metric = "cells", window_days: int = 15, min_years: int = 5,
+def baseline(request: Request, series: str = "VIIRS_N20", metric: Metric = "cells", window_days: int = Query(15, ge=1, le=60), min_years: int = 5,
              min_reference_days: int = 100):
     cfg = {"window_days": window_days, "min_years": max(1, min_years), "min_reference_days": max(1, min_reference_days)}
     return AN.baseline(F(request), series, metric, cfg)
@@ -278,7 +310,7 @@ def _num(request: Request, name: str, typ, default):
 
 
 @app.get("/api/harmonization/map")
-def harmonization_map(request: Request, date_: date = Query(..., alias="date"), mode: int = 1):
+def harmonization_map(request: Request, date_: ShownDay, mode: int = 1):
     C, c = _ccore(request)
     try:
         out = C.map_window(c, date_, mode, request.query_params.get("scope", "domain"),
@@ -377,7 +409,7 @@ def fusion_left_out(request: Request):
 
 
 @app.get("/api/fusion/map")
-def fusion_map(request: Request, date_: date = Query(alias="date"), mode: int = 1, bbox: str | None = None, limit: int = 30000):
+def fusion_map(request: Request, date_: ShownDay, mode: int = 1, bbox: str | None = None, limit: int = 30000):
     from . import fusion
     if mode not in (1, 7, 30):
         raise HTTPException(422, "mode must be 1, 7 or 30")
@@ -476,8 +508,12 @@ def export_insights(request: Request, series: Series = "MODIS", metric: InsMetri
 
 
 # ------------------------------------------------------------------ exports
+def _as_file(name: str) -> dict[str, str]:
+    return {"Content-Disposition": f'attachment; filename="{name}"'}
+
+
 def _dl(content: bytes | str, filename: str, media: str) -> Response:
-    return Response(content=content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return Response(content=content, media_type=media, headers=_as_file(filename))
 
 
 @app.get("/api/export/daily.zip")
@@ -487,9 +523,10 @@ def export_daily(request: Request, series: str | None = None, metric: str | None
 
 
 @app.get("/api/export/observations.zip")
-def export_obs(request: Request, window_start: date, window_end: date):
+def export_obs(request: Request, window_start: Day, window_end: Day):
     f = F(request)
-    return _dl(exports.observations_zip(f, window_start, window_end), f"pyrosync_observations_{window_start}_{window_end}.zip", "application/zip")
+    name = f"pyrosync_observations_{window_start}_{window_end}.zip"
+    return StreamingResponse(exports.observations_zip(f, window_start, window_end), media_type="application/zip", headers=_as_file(name))
 
 
 @app.get("/api/export/aoi.geojson")
@@ -498,7 +535,7 @@ def export_aoi(aoi: str):
 
 
 @app.get("/api/export/grid.geojson")
-def export_grid(request: Request, date_: date = Query(alias="date"), mode: int = 1):
+def export_grid(request: Request, date_: ShownDay, mode: int = 1):
     f = F(request)
     return _dl(json.dumps(exports.grid_geojson(f, date_, mode)), f"pyrosync_grid_{f.grid}deg_{date_}_{mode}d.geojson", "application/geo+json")
 
@@ -506,7 +543,7 @@ def export_grid(request: Request, date_: date = Query(alias="date"), mode: int =
 # ------------------------------------------------------------------ imagery
 @app.get("/api/imagery/layers")
 def imagery_layers(refresh: bool = False):
-    return gibs.layer_info(force=refresh)
+    return gibs.layer_info(force=refresh and not get_settings().readonly)
 
 
 @app.get("/api/imagery/check")
@@ -646,6 +683,7 @@ def firms_status():
 
 @app.get("/api/firms/availability")
 def firms_availability():
+    _guard_readonly()  # every question here is one use of the key
     return firms.availability()
 
 

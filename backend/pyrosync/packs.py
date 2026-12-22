@@ -13,10 +13,14 @@ Files (all little-endian):
                            gzip block per day with the columns of `DETECTION_COLUMNS`;
 * daily/<region>.bin       gzip: u16 detections[5 platforms][days], u8 known-platform bitmask[days], f32 fused[days];
 * pulse.bin                gzip: MODIS detections per 0.1 degree cell and month (sparse), for the record time-lapse;
-* regions.json             simplified outlines for drawing only (statistics use the full-resolution boundaries), with areas;
+* regions.json             outlines for drawing only (statistics use the boundaries themselves), with areas. Rings in steps of
+                           1/1000 degree: the first point, then the way from each point to the next;
 * climate.json             ONI and DMI per year with the phase of the dry season, and where the tables come from;
 * tests/<region>.bin       gzip JSON: how well the harmonized scale holds in this area (`fusion.report`, `left_out`, `regional`);
-* tests/pair.bin           gzip JSON: one finished comparison of S-NPP with Aqua, fire by fire and per day.
+* tests/pair.bin           gzip JSON: one finished comparison of S-NPP with Aqua, fire by fire and per day;
+* answers/<region>.bin     gzip JSON: what the API says to the questions that the pages ask before a visitor changes anything;
+* history/<region>.bin     the same for the table of all months and years, which is larger and asked for less often;
+* counts/<region>.bin      the same for the daily counts, cells and fire power of every sensor in the last year.
 
 Coordinates are stored in steps of 1/1300 degree of longitude and 1/3400 degree of latitude (about 85 m x 33 m, well inside
 one 375 m pixel). The steps divide every 0.01 degree cell evenly and values are rounded down, so a detection stays in the
@@ -37,6 +41,7 @@ import shapely
 
 from . import aoi as A
 from . import climate, fusion
+from . import columns as C
 from . import query as Q
 from .config import APP_VERSION
 from .db import cursor, get_revision
@@ -50,8 +55,7 @@ FRP_MIN, FRP_MAX = 0.1, 10_000.0
 TYPE_UNKNOWN = 4
 GROUPS = ["indonesia", "sumatra", "kalimantan"]
 PULSE_STEP = 0.1
-OUTLINE_TOLERANCE = 0.012
-OUTLINE_MIN_AREA = 0.0012  # square degrees: smaller islands are dropped from the drawn outline only
+OUTLINE_PER_DEGREE = 1000  # drawing steps per degree, about 110 m each; the boundaries themselves are good to 0.002 degrees
 
 # name, dtype, delta-coded. Delta coding (difference to the previous row, wrapping) makes sorted columns compress well.
 DETECTION_COLUMNS = [("lon", "<u2", False), ("lat", "<u2", True), ("minute", "<u2", True), ("frp", "u1", False),
@@ -213,7 +217,7 @@ def _six(x):
     return [_six(v) for v in x] if isinstance(x, (list, tuple)) else x
 
 
-def _write_json(path: Path, body: dict) -> int:
+def _write_json(path: Path, body: dict | list) -> int:
     text = json.dumps(_six(body), ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=str)
     blob = gzip.compress(text.encode("utf-8"), 9, mtime=0)
     path.write_bytes(blob)
@@ -233,6 +237,46 @@ def write_tests(out: Path, first: date, last: date, region_ids: list[str], log=l
                 "left_out": fusion.left_out(f), "regions": fusion.regional(f, TEST_GRID, TEST_DAYS)}
         sizes[rid] = _write_json(out / "tests" / f"{rid}.bin", body)
         log(f"  test {rid}: {sizes[rid] / 1e3:.0f} KB")
+    return sizes
+
+
+WIDE = ("indonesia", "sumatra", "kalimantan")  # areas that the pages divide into larger squares (WIDE in Where.tsx)
+
+
+def page_questions(region: str, first: date, last: date) -> list[tuple[str, str, dict[str, str]]]:
+    """File, path and parameters of the questions that the pages ask on their own, as the browser sends them."""
+    f = Q.Filters(start=first, end=last, aoi=f"region:{region}")
+    lists = {k: ",".join(getattr(f, k)) for k in ("platforms", "viirs_conf", "types", "daynight")}
+    year, place = {"start": f"{last.year}-01-01", "end": last.isoformat()}, "0.25" if region in WIDE else "0.1"
+    until = last - timedelta(days=(last.month, last.day) == (2, 29))
+    since = until - timedelta(days=29)
+    since += timedelta(days=(since.month, since.day) == (2, 29))
+    base = {"modis_min_conf": str(f.modis_min_conf), **lists, "aoi": f.aoi}
+    ask = lambda file, path, days, **extra: (file, path, {**days, **base, **extra})
+    return [ask("answers", "/api/insights/recurrence", year, grid=place, series="FUSED", chronic_share="0.4"),
+            ask("answers", "/api/insights/anomaly_cells", {"start": since.isoformat(), "end": until.isoformat()}, grid=place, series="FUSED"),
+            ask("answers", "/api/elevated", year, grid="0.1", series="FUSED", metric="detections", mode="range_percentile", percentile="90", min_days="3", min_activity="1"),
+            ask("history", "/api/history", {"start": first.isoformat(), "end": last.isoformat()}, grid="0.1"),
+            ask("counts", "/api/daily", year, grid="0.1", fused="true")]
+
+
+def write_answers(out: Path, first: date, last: date, region_ids: list[str], log=lambda _m: None) -> dict[str, int]:
+    """The answers of the API to those questions, so that the pages stand without the server until a visitor changes something."""
+    from starlette.testclient import TestClient
+
+    from .api import app
+    api, sizes = TestClient(app), {}
+    for rid in region_ids:
+        files: dict[str, list[dict]] = {}
+        for file, path, params in page_questions(rid, first, last):
+            r = api.get(path, params=params)
+            if r.status_code != 200:
+                raise ValueError(f"{rid}: {path} answered {r.status_code}: {r.text[:200]}")
+            files.setdefault(file, []).append({"path": path, "params": params, "answer": r.json()})
+        for file, found in files.items():
+            (out / file).mkdir(parents=True, exist_ok=True)
+            sizes[f"{file}/{rid}"] = _write_json(out / file / f"{rid}.bin", found)
+        log(f"  answers {rid}: {sum(sizes[f'{file}/{rid}'] for file in files) / 1e3:.0f} KB")
     return sizes
 
 
@@ -260,13 +304,12 @@ def write_pulse(out: Path, first: date, last: date) -> dict:
     ncols = round((BOX[2] - BOX[0]) / PULSE_STEP)
     nrows = round((BOX[3] - BOX[1]) / PULSE_STEP)
     f = Q.Filters(start=first, end=last, platforms=["Terra", "Aqua"])
-    sql, params = Q.filtered_sql(f)
-    with cursor() as cur:
-        rows = cur.execute(f"""SELECT (year(acq_date) - {first.year}) * 12 + month(acq_date) - {first.month} AS m,
-                least(greatest(CAST(floor((lat - {BOX[1]}) / {PULSE_STEP}) AS INTEGER), 0), {nrows - 1}) * {ncols}
-                + least(greatest(CAST(floor((lon - {BOX[0]}) / {PULSE_STEP}) AS INTEGER), 0), {ncols - 1}) AS cell, count(*) AS n
-            FROM ({sql}) o GROUP BY 1, 2 ORDER BY 1, 2""", params).fetchnumpy()
-    m, cell, n = (np.asarray(rows[k], int) for k in ("m", "cell", "n"))
+    hit = C.select(f)
+    c, p = C.columns(), C.Picked(hit)
+    month_of = np.array([(d.year - first.year) * 12 + d.month - first.month for d in (first + timedelta(days=k) for k in range((last - first).days + 1))])
+    row, col = (np.clip(np.floor((x[hit] / 1e5 - x0) / PULSE_STEP).astype(int), 0, k - 1) for x, x0, k in ((c.lat, BOX[1], nrows), (c.lon, BOX[0], ncols)))
+    key, n = C.tally(month_of[p.day - C.day_number(first)] * (nrows * ncols) + row * ncols + col)
+    m, cell = np.divmod(key, nrows * ncols)
     edges = np.searchsorted(m, np.arange(len(months) + 1)).astype("<u4")
     raw = edges.tobytes() + cell.astype("<u4").tobytes() + np.minimum(n, 65535).astype("<u2").tobytes()
     blob = gzip.compress(raw, 9, mtime=0)
@@ -275,17 +318,26 @@ def write_pulse(out: Path, first: date, last: date) -> dict:
             "platforms": ["Terra", "Aqua"], "detections": int(n.sum())}
 
 
+def _steps(ring) -> list[int]:
+    """A ring in whole steps: its first point, then the way from each point to the next. Empty when nothing of it is left at this step."""
+    at = np.rint(shapely.get_coordinates(ring) * OUTLINE_PER_DEGREE).astype(int)
+    way = np.diff(at, axis=0)
+    kept = np.vstack([at[:1], way[np.any(way != 0, axis=1)]])
+    return kept.ravel().tolist() if len(kept) > 3 else []
+
+
 def write_regions(out: Path) -> int:
-    """Simplified outlines for drawing. Statistics never use them; the areas come from the full boundaries."""
+    """Outlines for drawing, with every point of the boundaries. Statistics never read them.
+
+    Two neighbours have the same points along their border, and rounding both to the same steps keeps it that way. The client
+    relies on this to draw each border as one line."""
     from .insights import _area_km2
     items = []
     for rid, r in A.regions().items():
-        geom = shapely.simplify(r["geometry"], OUTLINE_TOLERANCE)
-        polys = [p for p in shapely.get_parts(geom) if p.area >= OUTLINE_MIN_AREA] or list(shapely.get_parts(geom))[:1]
-        p = r["properties"]
-        items.append({"id": rid, "name": p["name"], "kind": p["kind"], "km2": round(_area_km2(r["geometry"])), "bbox": [round(v, 3) for v in r["geometry"].bounds],
-                      "rings": [[round(v, 3) for xy in q.exterior.coords for v in xy[:2]] for q in polys]})
-    text = json.dumps({"tolerance_deg": OUTLINE_TOLERANCE, "regions": items}, ensure_ascii=False, separators=(",", ":"))
+        rings = [_steps(ring) for part in shapely.get_parts(r["geometry"]) for ring in (part.exterior, *part.interiors)]
+        items.append({"id": rid, "name": r["properties"]["name"], "kind": r["properties"]["kind"], "km2": round(_area_km2(r["geometry"])),
+                      "bbox": [round(v, 3) for v in r["geometry"].bounds], "rings": [r for r in rings if r]})
+    text = json.dumps({"per_degree": OUTLINE_PER_DEGREE, "regions": items}, ensure_ascii=False, separators=(",", ":"))
     (out / "regions.json").write_text(text, encoding="utf-8")
     return len(text)
 
@@ -297,11 +349,14 @@ def write_climate(out: Path, first: date, last: date) -> None:
     (out / "climate.json").write_text(json.dumps(table, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
+FOLDERS = ("months", "daily", "tests", "answers", "history", "counts")
+
+
 def _fingerprint(out: Path) -> str:
     """Short hash over all pack files. The client adds it to every URL, so the files can be cached for good."""
     h = hashlib.sha256()
     single = [out / n for n in ("pulse.bin", "regions.json", "climate.json", "passes.bin")]
-    for path in sorted([*out.glob("months/*.bin"), *out.glob("daily/*.bin"), *out.glob("tests/*.bin"), *(p for p in single if p.exists())]):
+    for path in sorted([*(p for d in FOLDERS for p in out.glob(f"{d}/*.bin")), *(p for p in single if p.exists())]):
         h.update(path.name.encode())
         h.update(path.read_bytes())
     return h.hexdigest()[:12]
@@ -321,7 +376,7 @@ def build(out: Path, log=lambda _m: None) -> dict:
         raise ValueError("no data imported")
     first, last = (date.fromisoformat(d) for d in inv["date_range"])
     if out.exists():
-        for name in ("months", "daily", "tests"):
+        for name in FOLDERS:
             shutil.rmtree(out / name, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     groups, provinces = _region_index()
@@ -333,6 +388,8 @@ def build(out: Path, log=lambda _m: None) -> dict:
     log("tests of the harmonized scale")
     write_tests(out, first, last, region_ids, log)
     write_pair(out)
+    log("answers for the pages")
+    write_answers(out, first, last, region_ids, log)
     pulse = write_pulse(out, first, last)
     regions_bytes = write_regions(out)
     write_climate(out, first, last)

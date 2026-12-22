@@ -197,7 +197,6 @@ def main(argv: list[str] | None = None) -> int:
             (d / "report.json").write_text(json.dumps(rep, indent=2, default=str), encoding="utf-8")
             (d / "report.md").write_text(A.report_markdown(rep, f"Run {rid}: {label}"), encoding="utf-8")
             summary.append((rid, label, rep))
-            C.clear()
             print(f"aggregate {rid} done in {time.time() - t0:.1f} s", flush=True)
         (a.out / "AGGREGATE.md").write_text(A.summary_markdown(summary), encoding="utf-8")
         print(f"Wrote {a.out}/AGGREGATE.md")

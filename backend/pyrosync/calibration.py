@@ -15,14 +15,13 @@ replace the original data used by the calendar, history, Explore map or Sensor W
 from __future__ import annotations
 
 import math
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import numpy as np
 
 from . import cache
+from . import columns as C
 from . import harmonize as H
 from . import query as Q
 from .db import get_revision
@@ -30,7 +29,6 @@ from .query import Filters
 
 APPLY_VERSION = "pyrosync-calibration-apply-1.0"
 EPOCH = date(1970, 1, 1)
-CORE_MAX = 3            # cores keep per-event arrays; only a few configurations are held in memory
 MAX_PAIRS = 4000        # matched pairs listed per map window
 MAX_CELLS = 30000
 ERROR_GRIDS = (0.1, 0.25, 0.5, 1.0, 2.0)
@@ -70,10 +68,10 @@ class Core:
     train_v_max: float | None
     # per observation event (index = event id - 1)
     sensor: np.ndarray = field(repr=False)      # 0 = MODIS, 1 = VIIRS
-    platform: np.ndarray = field(repr=False)
+    platform: np.ndarray = field(repr=False)    # index into columns.PLATFORMS
     ci: np.ndarray = field(repr=False)
     cj: np.ndarray = field(repr=False)
-    t0: np.ndarray = field(repr=False)          # epoch seconds (UTC) of the first acquisition
+    t0: np.ndarray = field(repr=False)          # first acquisition, minutes since 1970 (UTC)
     day: np.ndarray = field(repr=False)         # UTC day index of t0
     n: np.ndarray = field(repr=False)           # detections of that platform in the cell during the event
     val: np.ndarray = field(repr=False)         # measurement used by the model (detections or FRP sum)
@@ -90,61 +88,21 @@ class Core:
     u_test: np.ndarray = field(repr=False)
 
 
-_lock = threading.Lock()
-_cores: "OrderedDict[str, Core]" = OrderedDict()
-
-
 def core(f: Filters, cfg: H.HarmonizeConfig) -> Core:
-    rev = get_revision()
-    key = cache.make_key("hcore", rev, {"f": f.key(), "c": cfg.key()})
-    with _lock:
-        if key in _cores:
-            _cores.move_to_end(key)
-            return _cores[key]
-    c = _build(f, cfg)
-    with _lock:
-        _cores[key] = c
-        while len(_cores) > CORE_MAX:
-            _cores.popitem(last=False)
-    return c
-
-
-def clear() -> None:
-    with _lock:
-        _cores.clear()
-
-
-cache._listeners.append(clear)
-
-
-def _epoch_s(t: datetime) -> float:
-    return (t - datetime(1970, 1, 1)).total_seconds() if t.tzinfo is None else t.timestamp()
+    key = cache.make_key("hcore", get_revision(), {"f": f.key(), "c": cfg.key()})
+    return cache.get_or_compute(key, lambda: _build(f, cfg))
 
 
 def _build(f: Filters, cfg: H.HarmonizeConfig) -> Core:
-    report, ex = H._run(f, cfg)
-    events = ex["events"]
-    ne = len(events)
-    for i, r in enumerate(events):
-        if r[0] != i + 1:  # event ids are row_number() 1..N, ordered by id
-            raise RuntimeError("unexpected event numbering")
-    sensor = np.fromiter((1 if r[1] == "V" else 0 for r in events), dtype=np.int8, count=ne)
-    platform = np.array([r[2] for r in events], dtype=object)
-    ci = np.fromiter((r[4] for r in events), dtype=np.int64, count=ne)
-    cj = np.fromiter((r[5] for r in events), dtype=np.int64, count=ne)
-    t0 = np.fromiter((_epoch_s(r[6]) for r in events), dtype=np.float64, count=ne)
-    day = np.floor(t0 / 86400.0).astype(np.int64)
-    n = np.fromiter((r[7] for r in events), dtype=np.int64, count=ne)
-    frp = np.fromiter((float(r[8] or 0.0) for r in events), dtype=np.float64, count=ne)
-    val = n.astype(np.float64) if cfg.metric == "detections" else frp
-    proxy = np.fromiter((bool(r[12]) for r in events), dtype=bool, count=ne)
-    partner = np.full(ne, -1, dtype=np.int64)
-    dt_min = np.full(ne, np.nan)
-    for mid, vid, dt, _mt, _vt, _cid in ex["matched"]:
-        partner[mid - 1] = vid - 1
-        partner[vid - 1] = mid - 1
-        dt_min[mid - 1] = dt_min[vid - 1] = dt / 60.0
-    cls = np.where(partner >= 0, CLS_MATCHED, np.where(proxy, CLS_PROXY, CLS_NONE)).astype(np.int8)
+    run = H._run(f, cfg)
+    report, ev, units = run.report, run.events, run.units
+    ne = len(ev)
+    val = ev.frp if cfg.metric == "frp_sum" else ev.n.astype(np.float64)
+    partner = np.full(ne, -1, dtype=np.int32)
+    dt_min = np.full(ne, np.nan, dtype=np.float32)
+    partner[ev.m], partner[ev.v] = ev.v, ev.m
+    dt_min[ev.m] = dt_min[ev.v] = ev.dt
+    cls = np.where(partner >= 0, CLS_MATCHED, np.where(ev.near, CLS_PROXY, CLS_NONE)).astype(np.int8)
     in_domain = cls == CLS_MATCHED if cfg.unit_set == "matched" else cls <= CLS_PROXY
 
     s3 = report["stage3"]
@@ -152,26 +110,19 @@ def _build(f: Filters, cfg: H.HarmonizeConfig) -> Core:
     alpha = beta = None
     split_day = None
     train_v_max = None
+    u_test = units.test if units.test is not None else np.zeros(len(units), bool)
     if s3["status"] == "ok":
         alpha, beta = s3["fit"]["alpha"], s3["fit"]["beta"]
         split_day = _day_index(date.fromisoformat(s3["split"]["test_starts"]))
-    mu = ex["model_units"]
-    u_ci = np.fromiter((u["ci"] for u in mu), dtype=np.int64, count=len(mu))
-    u_cj = np.fromiter((u["cj"] for u in mu), dtype=np.int64, count=len(mu))
-    u_M = np.fromiter((u["M"] for u in mu), dtype=np.float64, count=len(mu))
-    u_V = np.fromiter((u["V"] for u in mu), dtype=np.float64, count=len(mu))
-    u_test = np.fromiter((u.get("set") == "test" for u in mu), dtype=bool, count=len(mu))
-    if s3["status"] == "ok":
-        u_train = np.fromiter((u.get("set") == "train" for u in mu), dtype=bool, count=len(mu))
-        train_v_max = float(u_V[u_train].max()) if u_train.any() else None
+        train_v_max = float(units.V[~u_test].max()) if not u_test.all() else None
     mhat = None
     if valid:
         mhat = np.full(ne, np.nan)
-        vs = sensor == 1
+        vs = ev.sensor == 1
         mhat[vs] = H.predict(alpha, beta, val[vs])
     return Core(report=report, cfg=cfg, f=f, valid=valid, alpha=alpha, beta=beta, split_day=split_day, train_v_max=train_v_max,
-                sensor=sensor, platform=platform, ci=ci, cj=cj, t0=t0, day=day, n=n, val=val, cls=cls, partner=partner,
-                dt_min=dt_min, in_domain=in_domain, mhat=mhat, u_ci=u_ci, u_cj=u_cj, u_M=u_M, u_V=u_V, u_test=u_test)
+                sensor=ev.sensor, platform=ev.platform, ci=ev.ci, cj=ev.cj, t0=ev.t0, day=ev.t0 // 1440, n=ev.n, val=val, cls=cls, partner=partner,
+                dt_min=dt_min, in_domain=in_domain, mhat=mhat, u_ci=units.ci, u_cj=units.cj, u_M=units.M, u_V=units.V, u_test=u_test)
 
 
 # ------------------------------------------------------------------ shared descriptors
@@ -319,7 +270,7 @@ def map_window(c: Core, day: date, mode: int, scope: str, err_grid: float, min_n
     pairs = []
     for idx in msel[np.argsort(c.t0[msel], kind="stable")].tolist()[:MAX_PAIRS]:
         p = int(c.partner[idx])
-        pairs.append({"ci": int(c.ci[idx]), "cj": int(c.cj[idx]), "modis_platform": str(c.platform[idx]),
+        pairs.append({"ci": int(c.ci[idx]), "cj": int(c.cj[idx]), "modis_platform": C.PLATFORMS[c.platform[idx]],
                       "t_modis": _iso(c.t0[idx]), "t_viirs": _iso(c.t0[p]), "dt_min": float(c.dt_min[idx]),
                       "M": float(c.val[idx]), "V": float(c.val[p]),
                       "M_hat": float(H.predict(c.alpha, c.beta, np.array([c.val[p]]))[0]) if c.alpha is not None else None,
@@ -345,8 +296,8 @@ def map_window(c: Core, day: date, mode: int, scope: str, err_grid: float, min_n
             "modis_label": "MODIS " + " + ".join(c.cfg.modis_platforms), "viirs_label": H.N.SERIES_LABEL.get(c.cfg.viirs_series, c.cfg.viirs_series)}
 
 
-def _iso(ts: float) -> str:
-    return (datetime(1970, 1, 1) + timedelta(seconds=float(ts))).strftime("%Y-%m-%dT%H:%MZ")
+def _iso(minute: int) -> str:
+    return C.moment(minute).strftime("%Y-%m-%dT%H:%MZ")
 
 
 def suggested_days(c: Core, top: int = 6) -> dict:

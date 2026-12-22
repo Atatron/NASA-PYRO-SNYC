@@ -118,6 +118,22 @@ def test_coefficients_eligibility_and_gate(built):
     assert m["coverage"]["status"] == "not_verified"
 
 
+def test_a_failed_national_model_is_an_error_and_not_an_answer(built, monkeypatch):
+    f, whole = F(aoi="region:kalimantan"), FU._model
+    right = FU.model(f)["eligible"]
+    cache.invalidate()
+
+    def out_of_memory(g):
+        if g.aoi == FU.NATIONAL_AOI:
+            raise MemoryError
+        return whole(g)
+    with monkeypatch.context() as m:
+        m.setattr(FU, "_model", out_of_memory)
+        with pytest.raises(MemoryError):
+            FU.model(f)
+    assert FU.model(f)["eligible"] == right  # nothing wrong was kept
+
+
 def test_fused_is_calibrated_mean_never_raw_sum(built):
     d = FU.series(F(), "day")
     i = (date(2021, 3, 3) - START).days

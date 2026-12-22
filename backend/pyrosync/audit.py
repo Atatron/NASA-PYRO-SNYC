@@ -45,17 +45,15 @@ def _plain_metrics(pred: list[float], obs: list[float]) -> dict:
 
 def audit_run(f: Filters, cfg: H.HarmonizeConfig) -> dict:
     t0 = time.time()
-    rep, ex = H._run(f, cfg)
+    run = H._run(f, cfg)
+    rep, ev = run.report, run.events
     out: dict = {"config": cfg.key(), "filters": f.key(), "seconds": None}
     s2, s3 = rep["stage2"], rep["stage3"]
-    matched = ex["matched"]
     # ---- 1. temporal matching
-    mids = [m[0] for m in matched]
-    vids = [m[1] for m in matched]
-    dts = np.array([m[2] / 60.0 for m in matched]) if matched else np.array([])
+    mids, vids, dts = ev.m.tolist(), ev.v.tolist(), ev.dt.astype(float)
     out["matching"] = {
-        "matched": len(matched), "candidate_pairs": s2["candidate_pairs"],
-        "ambiguous_candidates": s2["candidate_pairs"] - len(matched),
+        "matched": len(mids), "candidate_pairs": s2["candidate_pairs"],
+        "ambiguous_candidates": s2["candidate_pairs"] - len(mids),
         "one_to_one": len(set(mids)) == len(mids) and len(set(vids)) == len(vids),
         "max_dt_within_tolerance": bool(len(dts) == 0 or dts.max() <= cfg.tolerance_min + 1e-9),
         "dt_percentiles_min": {str(q): float(np.percentile(dts, q)) for q in (10, 25, 50, 75, 90, 99)} if len(dts) else None,
@@ -77,7 +75,7 @@ def audit_run(f: Filters, cfg: H.HarmonizeConfig) -> dict:
         out["stage3_status"] = s3["status"]
         out["seconds"] = round(time.time() - t0, 1)
         return out
-    units = ex["model_units"]
+    units = list(run.units)
     split = date.fromisoformat(s3["split"]["test_starts"])
     train = [u for u in units if u["set"] == "train"]
     test = [u for u in units if u["set"] == "test"]
@@ -86,8 +84,7 @@ def audit_run(f: Filters, cfg: H.HarmonizeConfig) -> dict:
     te_days = {u["date"] for u in test}
     fit = s3["fit"]
     f_trunc = f.model_copy(update={"end": split - timedelta(days=1)})
-    rep2, ex2 = H._run(f_trunc, cfg.model_copy(update={"split_date": None}))
-    tr2 = ex2["model_units"]
+    tr2 = list(H._run(f_trunc, cfg.model_copy(update={"split_date": None})).units)
     fit2 = H.fit_loglog(np.array([u["V"] for u in tr2]), np.array([u["M"] for u in tr2])) if len(tr2) >= 3 else None
     a, b = fit["alpha"], fit["beta"]
     emb = {}
@@ -146,7 +143,6 @@ def run_audit(out_dir: Path, only: list[str] | None = None) -> dict:
         r = audit_run(f, cfg)
         r["label"] = label
         res["runs"][rid] = r
-        C.clear()
         print(f"audit {rid} done in {r['seconds']} s", flush=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "audit.json").write_text(json.dumps(res, indent=2, default=str), encoding="utf-8")

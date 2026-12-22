@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from conftest import MODIS_HDR, do_import, modis_row, write_csv
-from pyrosync import climate, ingest
+from pyrosync import cache, climate, firms, ingest
 from pyrosync import insights as I
 from pyrosync import live
 from pyrosync import query as Q
@@ -207,7 +207,6 @@ def test_now_vs_history_uses_nrt_without_storing(env, monkeypatch):
         keep = [lines[0]] + [l for l in lines[1:] if start <= date.fromisoformat(l.split(",")[5]) < start + timedelta(days=n)]
         return httpx.Response(200, text="\n".join(keep) + "\n")
 
-    live._cache.clear()
     from pyrosync.db import cursor, get_revision
     with cursor() as cur:
         n_before = cur.execute("SELECT count(*) FROM observations").fetchone()[0]
@@ -244,7 +243,7 @@ def _nrt_client(rows, asked=None):
 
 def _now(rows, today, monkeypatch, asked=None, **kw):
     monkeypatch.setattr(get_settings(), "firms_map_key", "SYNTHETICKEY")
-    live._cache.clear()
+    cache.invalidate()
     f = F(end=today, start=date(2022, 1, 1)).model_copy(update=kw)
     return live.now_vs_history(f, "MODIS", days=10, client=_nrt_client(rows, asked), today=today)
 
@@ -342,3 +341,32 @@ def test_demo_refuses_areas_outside_its_subset(env, monkeypatch):
         I.regime(F().model_copy(update={"aoi": "region:sumatra"}), "MODIS")
     c = I.compare_aois(F(), ["region:kalimantan", "region:sumatra"], "MODIS")
     assert c["rows"][0]["regime_available"] and not c["rows"][1]["regime_available"]
+
+
+# ---------------------------------------------------------------- what the live view costs
+def _busy(env, monkeypatch, handler):
+    _load(env)
+    monkeypatch.setattr(get_settings(), "firms_map_key", "SYNTHETICKEY")
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_now_asks_for_whole_blocks_so_that_neighbours_share_an_answer(env, monkeypatch):
+    _load(env)
+    today, asked = date(2022, 9, 10), []
+    rows = [(today - timedelta(days=k), LAT, A_LON, "T") for k in range(10)]
+    _now(rows, today, monkeypatch, asked, aoi=f"circle:{LAT},{A_LON},20")
+    assert asked and all(v % live.BLOCK_DEG == 0 for box in asked for v in box)
+    asked.clear()
+    client = _nrt_client(rows, asked)
+    again = F(end=today, start=date(2022, 1, 1)).model_copy(update={"aoi": f"circle:{LAT + 0.05},{A_LON},20"})
+    assert live.now_vs_history(again, "MODIS", days=10, client=client, today=today)["total"] == 10 and asked == []
+
+
+def test_now_does_not_make_a_visitor_wait_for_a_busy_service(env, monkeypatch):
+    """The import job waits half a minute and tries again; a page does not."""
+    asked = []
+    client = _busy(env, monkeypatch, lambda req: asked.append(1) or httpx.Response(429, text="exceeding allowed transaction limit"))
+    monkeypatch.setattr(firms.time, "sleep", lambda s: pytest.fail("slept"))
+    with pytest.raises(firms.FirmsError, match="limit"):
+        live.now_vs_history(F(end=date(2022, 9, 10), start=date(2022, 1, 1)), "MODIS", client=client, today=date(2022, 9, 10))
+    assert len(asked) == 1

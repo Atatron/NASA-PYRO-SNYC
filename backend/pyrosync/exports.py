@@ -5,15 +5,17 @@ import csv
 import io
 import json
 import zipfile
+from collections.abc import Iterator
 from datetime import date, datetime, timezone
 
 from shapely.geometry import mapping
 
 from . import aoi as A
+from . import columns as C
 from . import normalize as N
-from .config import APP_VERSION, PROCESSING_VERSION
-from .db import cursor, get_revision
-from .query import GRID_DOC, DAY_DOC, METRICS, POINT_FIELDS, Filters, daily, filter_disclosure, filtered_sql, frame_cells, inventory
+from .config import APP_VERSION, PROCESSING_VERSION, get_settings
+from .db import get_revision
+from .query import GRID_DOC, DAY_DOC, METRICS, POINT_FIELDS, Filters, daily, filter_disclosure, frame_cells, inventory, records
 
 ATTRIBUTION = "Independent hackathon prototype using NASA FIRMS data and, where enabled, NASA GIBS imagery. Not an official NASA application."
 
@@ -78,33 +80,47 @@ def daily_zip(f: Filters, analysis: dict | None = None) -> bytes:
     return _zip({"daily_summary.csv": csv_text, "manifest.json": json.dumps(m, indent=2, default=str)})
 
 
-def observations_csv(f: Filters, start: date, end: date) -> tuple[str, int]:
-    sql, params = filtered_sql(f, start, end)
-    cols = POINT_FIELDS + ["acq_ts"]
-    out = io.StringIO()
-    w = csv.writer(out)
-    w.writerow([c if c != "acq_ts" else "acq_timestamp_utc" for c in cols])
-    n = 0
-    with cursor() as cur:
-        res = cur.execute(f"SELECT {', '.join('o.' + c for c in cols)} FROM ({sql}) o ORDER BY o.acq_ts, o.rid", params)
-        while True:
-            chunk = res.fetchmany(50000)
-            if not chunk:
-                break
-            for r in chunk:
-                r = list(r)
-                r[-1] = r[-1].strftime("%Y-%m-%dT%H:%M:00Z")
-                w.writerow(r)
-                n += 1
-    return out.getvalue(), n
+class _Outbox(io.RawIOBase):
+    """A file that hands over what was written since the last time, so that a ZIP can be sent while it is being made."""
+
+    def __init__(self) -> None:
+        self._parts: list[bytes] = []
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data) -> int:
+        self._parts.append(bytes(data))
+        return len(data)
+
+    def take(self) -> bytes:
+        parts, self._parts = self._parts, []
+        return b"".join(parts)
 
 
-def observations_zip(f: Filters, start: date, end: date) -> bytes:
-    text, n = observations_csv(f, start, end)
-    m = manifest(f, "filtered-observations", {"window": {"start": start.isoformat(), "end": end.isoformat()}, "row_count": n,
+def observations_zip(f: Filters, start: date, end: date, at_once: int = 25_000) -> Iterator[bytes]:
+    """The single records as a ZIP, in parts: a month of a bad season is larger than an answer that a host takes in one piece."""
+    ids, most = C.in_time_order(C.select(f, start, end)), get_settings().export_max_rows
+    if most and len(ids) > most:
+        raise ValueError(f"These days hold {len(ids):,} records, and this copy of PyroSync gives out at most {most:,} in one file. Choose fewer days or a smaller area.")
+    m = manifest(f, "filtered-observations", {"window": {"start": start.isoformat(), "end": end.isoformat()}, "row_count": len(ids),
                  "columns_note": "acq_hhmm is zero-padded UTC HHMM. modis_* and viirs_* thermal fields are sensor-specific and not interchangeable. "
                                  "conf_raw is the original confidence (MODIS 0–100 numeric; VIIRS l/n/h)."})
-    return _zip({"observations.csv": text, "manifest.json": json.dumps(m, indent=2, default=str)})
+    return _observation_parts(ids, m, at_once)
+
+
+def _observation_parts(ids, m: dict, at_once: int) -> Iterator[bytes]:
+    day, hhmm = POINT_FIELDS.index("acq_date"), POINT_FIELDS.index("acq_hhmm")
+    box = _Outbox()
+    with zipfile.ZipFile(box, "w", zipfile.ZIP_DEFLATED) as z:
+        with z.open("observations.csv", "w", force_zip64=len(ids) > 5_000_000) as member, io.TextIOWrapper(member, "utf-8", newline="") as text:
+            w = csv.writer(text)
+            w.writerow(POINT_FIELDS + ["acq_timestamp_utc"])
+            for i in range(0, len(ids), at_once):
+                w.writerows((*r, f"{r[day]}T{r[hhmm][:2]}:{r[hhmm][2:]}:00Z") for r in records(ids[i:i + at_once], POINT_FIELDS))
+                yield box.take()
+        z.writestr("manifest.json", json.dumps(m, indent=2, default=str))
+    yield box.take()
 
 
 def aoi_geojson(aoi_id: str) -> dict:
@@ -114,8 +130,14 @@ def aoi_geojson(aoi_id: str) -> dict:
                                   "attribution": ATTRIBUTION}}
 
 
+PUBLIC_CELLS = 50_000  # squares in one file of a public copy; each takes about 4 kB of memory while the file is written
+
+
 def grid_geojson(f: Filters, day: date, mode: int) -> dict:
-    fr = frame_cells(f, day, mode, None, limit=10_000_000)
+    fr = frame_cells(f, day, mode, None, limit=PUBLIC_CELLS if get_settings().readonly else 10_000_000)
+    if fr["truncated"]:
+        raise ValueError(f"This file would hold {fr['cells_total']:,} squares, and the online copy writes at most {PUBLIC_CELLS:,}. "
+                         "Choose fewer days or larger squares.")
     g = f.grid
     feats = []
     for c in fr["cells"]:
@@ -190,10 +212,10 @@ def hotspots(rows: list[dict], fmt: str, f: Filters, series: str) -> tuple[str, 
 
 def insights_zip(f: Filters, series: str, metric: str) -> bytes:
     from . import insights as INS
+    rec = INS.recurrence(f, series)
     reg = INS.regime(f, series, metric)
     cri = INS.critical(f, series, metric, top=100)
     yrs = INS.years_report(f, series, metric)
-    rec = INS.recurrence(f, series)
     files: dict[str, str | bytes] = {}
     files["manifest.json"] = json.dumps(manifest(f, "aoi_insights", {"series": series, "metric": metric,
                                                                       "method_version": INS.INSIGHTS_VERSION,

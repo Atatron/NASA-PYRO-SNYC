@@ -3,12 +3,14 @@ import gzip
 import json
 import struct
 from datetime import date
+from functools import reduce
 
 import numpy as np
 import pytest
+import shapely
 
 from conftest import MODIS_HDR, VIIRS_HDR, do_import, modis_row, viirs_row, write_csv
-from pyrosync import packs, passes
+from pyrosync import ingest, packs, passes
 
 
 def _day(path, index, columns):
@@ -154,6 +156,29 @@ def test_context_files_and_restamp(env):
     assert json.loads((out / "manifest.json").read_text(encoding="utf-8")) == {**first, "build": second}
 
 
+def _decoded(area, step):
+    """The outline of one area as a polygon, read the way the client does: whole steps, each point as the way from the one before."""
+    rings = [np.cumsum(np.array(r).reshape(-1, 2), axis=0) for r in area["rings"]]
+    return [shapely.polygons(r * step) for r in rings], [{frozenset((tuple(a), tuple(b))) for a, b in zip(r.tolist(), r.tolist()[1:])} for r in rings]
+
+
+def test_outlines_keep_every_island_and_meet_at_the_borders(tmp_path):
+    """The drawn outline is the area that is counted: no island is missing, no coast is cut short, and neighbours share one border line."""
+    from pyrosync import aoi
+    packs.write_regions(tmp_path)
+    pack = json.loads((tmp_path / "regions.json").read_text(encoding="utf-8"))
+    step, areas = 1 / pack["per_degree"], {a["id"]: a for a in pack["regions"]}
+    assert set(areas) == set(aoi.regions())
+    for rid, a in areas.items():
+        source = aoi.regions()[rid]["geometry"]
+        islands = sum(part.area > 10 * step ** 2 for part in shapely.get_parts(source))  # smaller ones are slivers of a few metres
+        drawn = reduce(shapely.symmetric_difference, [shapely.make_valid(p) for p in _decoded(a, step)[0]])  # a ring inside another one is a hole
+        assert len(a["rings"]) >= islands, rid
+        assert shapely.symmetric_difference(drawn, source).area < 0.5 * source.length * step, rid
+    edges = {rid: set().union(*_decoded(areas[rid], step)[1]) for rid in ("prov-id-ss", "prov-id-ja", "prov-id-kt", "prov-id-ks")}
+    assert len(edges["prov-id-ss"] & edges["prov-id-ja"]) > 40 and len(edges["prov-id-kt"] & edges["prov-id-ks"]) > 40
+
+
 def _json(path):
     return json.loads(gzip.decompress(path.read_bytes()))
 
@@ -185,6 +210,36 @@ def test_finished_tests_are_the_answers_of_the_api(env):
     assert pair["run"]["stage2"]["candidate_pairs"] == len(days) and "daily_test" not in pair["run"]["stage3"]
     assert pair["daily"]["quantities"]["detections"]["c"] == pytest.approx(0.5)
     assert pair["errors"]["error_grid_deg"] == 0.5
+
+
+def test_the_questions_of_the_pages_are_answered_as_the_api_answers_them(env):
+    """SYNTHETIC rows. Every packed answer names its question, and the API gives the same answer to it, to six digits."""
+    from fastapi.testclient import TestClient
+    from pyrosync.api import app
+    rows = [modis_row(lat=-2.55 + 0.1 * (k % 4), lon=112.05, date=f"{y}-{m:02d}-{d:02d}", time="0600", sat="Aqua", frp=str(1 / 3 + k)) for k, (y, m, d) in
+            enumerate((y, m, d) for y in range(2014, 2021) for m in (2, 9, 11) for d in range(1, 28, 2 + y % 3))]
+    write_csv(env / "in" / "MODIS_SP" / "SYNTHETIC_TEST_FIXTURE_modis.csv", MODIS_HDR, rows)
+    do_import([env / "in"], declared=[ingest.Declared(date(2014, 1, 1), date(2020, 12, 31), "cli-declared", "MODIS", "SP")])
+    out = env / "packs"
+    out.mkdir()
+    packs.write_answers(out, date(2014, 1, 1), date(2020, 11, 25), ["kalimantan", "prov-id-kt"])
+    api, seen = TestClient(app), []
+    for region, grid in (("kalimantan", "0.25"), ("prov-id-kt", "0.1")):
+        for name in ("answers", "history", "counts"):
+            for a in _json(out / name / f"{region}.bin"):
+                full = api.get(a["path"], params=a["params"])
+                assert full.status_code == 200 and a["answer"] == json.loads(json.dumps(packs._six(full.json())))
+                assert a["params"]["aoi"] == f"region:{region}"
+                seen.append((name, a["path"]))
+                if "insights" in a["path"]:
+                    assert a["params"]["grid"] == grid and a["answer"]["available"] and a["answer"]["cells"]
+    assert sorted(set(seen)) == [("answers", "/api/elevated"), ("answers", "/api/insights/anomaly_cells"), ("answers", "/api/insights/recurrence"), ("counts", "/api/daily"), ("history", "/api/history")]
+
+
+def test_a_window_of_unusual_places_never_ends_on_the_29th_of_february():
+    """The same days must exist in every earlier year. The page moves its window by the same rule (cellWindow in insights.ts)."""
+    windows = {last: next(p for _, path, p in packs.page_questions("prov-id-kt", date(2001, 1, 1), last) if path.endswith("anomaly_cells")) for last in (date(2024, 2, 29), date(2024, 3, 29), date(2026, 11, 14))}
+    assert [(p["start"], p["end"]) for p in windows.values()] == [("2024-01-30", "2024-02-28"), ("2024-03-01", "2024-03-29"), ("2026-10-16", "2026-11-14")]
 
 
 def test_no_finished_comparison_without_both_satellites(env):
