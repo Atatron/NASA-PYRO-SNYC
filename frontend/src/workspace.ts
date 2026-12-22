@@ -29,18 +29,14 @@ export function openWorkspace(w: (typeof WORKSPACES)[number]): Partial<AppState>
 interface ViewState {
   insView: 'tracker' | 'climate' // page=insights shows the season tracker or the climate (ENSO / IOD) view
   wbView: 'series' | 'records' // page=workbench shows the sensor workbench or the source records
-  demoHidden: boolean
   stage: 'default' | 'theater' | 'fullscreen' // size of the flat map (UI only, not in the URL)
   noGlobe: string | null // why the globe cannot be drawn here
   set: (p: Partial<Omit<ViewState, 'set'>>) => void
 }
 
-function readHidden() { try { return sessionStorage.getItem('pyrosync-demo-bar') === 'hidden' } catch { return false } }
-
 export const useView = create<ViewState>((set) => ({
   insView: 'tracker',
   wbView: 'series',
-  demoHidden: readHidden(),
   stage: 'default',
   noGlobe: null,
   set: (p) => set(p),

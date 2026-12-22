@@ -52,6 +52,8 @@ function Content({ active, regions, stageRef }: { active: boolean; regions: Regi
   if (active) kept.current = live // hidden behind another page: hold still instead of loading days nobody sees
   useScene(stage, active ? live : kept.current, { fly: active && !story, packed: story })
   useArrival(stage, story)
+  const goal = useGlobe((s) => s.goal)
+  useEffect(() => { if (stage && active && !story && goal) { stage.flyTo(goal); useGlobe.getState().set({ goal: null }) } }, [stage, active, story, goal])
   return story ? <Story stage={stage} onScene={setTold} /> : <Hud stage={stage} regions={regions} />
 }
 

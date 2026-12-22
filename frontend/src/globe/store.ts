@@ -4,6 +4,7 @@ import type { Manifest } from '../record/format'
 import type { FrameCounts, Cell } from '../record/frame'
 import type { DaySource } from '../record/client'
 import type { Pass, Platform } from '../record/orbit'
+import type { Pose } from '../stage/camera'
 import type { FireHit } from '../stage/pick'
 import type { AreaShape } from './area'
 
@@ -35,11 +36,13 @@ interface GlobeState {
   hover: { x: number; y: number; hit: FireHit | null; cell: CellPick | null } | null
   /** Radius in km of the next circle to analyse. */
   radius: number
+  /** Where another page sends the camera; the globe flies there when it is next on screen. */
+  goal: Pose | null
   set: (p: Partial<Omit<GlobeState, 'set'>>) => void
 }
 
 export const useGlobe = create<GlobeState>((set) => ({
   minute: null, playing: false, ready: false, reach: 0.95, manifest: null, source: 'pack', counts: null, bins: null, passes: {}, shape: null, columns: null, picture: null,
-  imagery: { wanted: 0, ready: 0, missing: 0 }, loading: true, error: null, hit: null, cell: null, hover: null, radius: 100,
+  imagery: { wanted: 0, ready: 0, missing: 0 }, loading: true, error: null, hit: null, cell: null, hover: null, radius: 100, goal: null,
   set: (p) => set(p),
 }))

@@ -156,7 +156,7 @@ export const useApp = create<AppState>((set, get) => ({
   aoi: 'region:indonesia',
   start: '2026-01-01',
   end: '2026-11-14',
-  date: '2026-10-07', // the day with the most detections on record, all five satellites together
+  date: '2026-10-07', // a day of the 2026 season with a record of all five satellites
   frameMode: 1,
   metric: 'detections',
   series: 'FUSED',

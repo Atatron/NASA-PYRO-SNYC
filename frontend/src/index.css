@@ -15,6 +15,9 @@
   --color-soft: var(--c-soft);
   --color-accent: var(--c-ink);
   --color-flag: var(--c-flag);
+  --color-hover: var(--c-hover);
+  --color-edge: var(--c-edge);
+  --color-good: var(--c-good);
   --radius-sm: 2px;
   --radius-md: 2px;
   --radius-lg: 3px;
@@ -98,6 +101,20 @@ select.field { appearance: none; padding-right: 1.75rem; background-repeat: no-r
 select.field option, select.field optgroup { background: var(--c-panel); color: var(--c-ink); }
 textarea.field { height: auto; padding: .375rem .625rem; }
 .label { font-size: .75rem; font-weight: 700; color: var(--c-muted); }
+.sheet-title { font-family: var(--font-display); font-stretch: 112%; font-weight: 620; font-size: clamp(1.25rem, 1.75vw, 1.625rem); line-height: 1.14; letter-spacing: -.014em; }
+/* Choices written as text; the outline appears with the pointer or the focus */
+.pick { position: relative; display: inline-flex; align-items: center; gap: .4rem; max-width: 100%; min-height: 2.25rem; padding: 0 .5rem; border: 1px solid transparent; border-radius: var(--radius-md); transition: border-color .12s, background-color .12s; }
+.pick:hover { border-color: var(--c-edge); background: var(--c-hover); }
+.pick:active { background: var(--c-line); }
+.pick:has(:focus-visible) { outline: 2px solid var(--c-ink); outline-offset: 1px; }
+/* Views of one workspace: a line of links, the open one underlined */
+.views { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
+.views > button { position: relative; padding: .5rem 0; font-size: .9375rem; color: var(--c-muted); transition: color .12s; }
+.views > button::after { content: ""; position: absolute; inset: auto 0 .2rem; height: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .18s ease-out; }
+.views > button:hover { color: var(--c-ink); }
+.views > button:hover::after, .views > button[aria-current="true"]::after { transform: scaleX(1); }
+.views > button[aria-current="true"] { color: var(--c-ink); }
+.views > button:active { opacity: .7; }
 .chip { display: inline-flex; align-items: center; gap: .3rem; border-radius: var(--radius-md); padding: .1rem .4rem; font-size: .75rem; }
 .note-warn { background: var(--c-warn-bg); color: var(--c-warn-ink); }
 .link { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
@@ -110,7 +127,7 @@ textarea.field { height: auto; padding: .375rem .625rem; }
 .hud { background: rgba(8, 10, 13, .86); border: 1px solid rgba(242, 240, 236, .16); border-radius: var(--radius-lg); }
 }
 @media (pointer: coarse) {
-  .btn, .field { min-height: 2.75rem; }
+  .btn, .field, .pick, .views > button { min-height: 2.75rem; }
   .seg > button { min-height: 2.625rem; }
 }
 
@@ -131,6 +148,9 @@ textarea.field { height: auto; padding: .375rem .625rem; }
 
 .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--c-line); border-top-color: var(--c-ink); animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* The chosen year draws itself once, so that the eye finds it among the others */
+.trace { stroke-dasharray: 1; animation: trace 1.5s cubic-bezier(.35, 0, .2, 1) both; }
+@keyframes trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
 .prose-methods h3 { font-family: var(--font-display); font-stretch: 112%; font-weight: 640; font-size: 1.0625rem; margin-top: 1.5rem; margin-bottom: .4rem; }
 .prose-methods p, .prose-methods li { font-size: .875rem; line-height: 1.65; color: var(--c-ink); max-width: 76ch; }

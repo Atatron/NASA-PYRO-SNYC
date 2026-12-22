@@ -159,8 +159,10 @@ def main(argv: list[str] | None = None) -> int:
                           "revision": m["dataset_revision"], "range": [m["start"], m["end"]]}))
         return 0
     if a.cmd == "passes":
-        from . import passes
+        from . import packs, passes
         print(json.dumps(passes.build(a.granules, a.out)))
+        if (a.out.parent / "manifest.json").exists():
+            packs.restamp(a.out.parent)
         return 0
     if a.cmd == "insights":
         from . import exports

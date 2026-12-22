@@ -3,6 +3,7 @@
 import type { ObsRecord, Observations } from '../api'
 import { getJSON } from '../api'
 import { decodeDaily, decodePasses, decodePulse, gunzip, type DailyTotals, type DayColumns, type Manifest, type PassTable, type Pulse } from './format'
+import type { ClimateTable } from './climate'
 import { toInstances, type Instances } from './frame'
 import { PLATFORMS, type Platform } from './orbit'
 import type { Reply, Request } from './worker'
@@ -10,7 +11,7 @@ import type { Reply, Request } from './worker'
 export const RECORD_BASE = '/record/'
 const DAYS_KEPT = 90
 
-export interface Outline { id: string; name: string; kind: 'country' | 'province' | string; bbox: [number, number, number, number]; rings: number[][] }
+export interface Outline { id: string; name: string; kind: 'country' | 'province' | string; km2: number; bbox: [number, number, number, number]; rings: number[][] }
 
 async function file(path: string, version = ''): Promise<Response> {
   const r = await fetch(`${RECORD_BASE}${path}${version && `?v=${version}`}`)
@@ -33,6 +34,8 @@ export const loadManifest = once(async () => (await file('manifest.json')).json(
 export const loadPasses = once(async (): Promise<PassTable> => decodePasses(await packed('passes.bin'), PLATFORMS))
 export const loadPulse = once(async (): Promise<Pulse> => { const m = await loadManifest(); return decodePulse(await packed('pulse.bin'), m.pulse) })
 export const loadOutlines = once(async () => ((await (await file('regions.json', (await loadManifest()).build)).json()) as { regions: Outline[] }).regions)
+
+export const loadClimate = once(async () => (await (await file('climate.json', (await loadManifest()).build)).json()) as ClimateTable)
 
 const daily = new Map<string, () => Promise<DailyTotals>>()
 export function loadDaily(region: string): Promise<DailyTotals> {

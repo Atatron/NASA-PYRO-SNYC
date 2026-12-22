@@ -18,12 +18,3 @@ export function AreaOptions({ regions }: { regions: Pick<Region, 'id' | 'name' |
 export function chooseArea(aoi: string): void {
   useApp.getState().set(aoi.startsWith('circle:') ? { aoi } : { aoi, analyzeMode: 'region', clickAt: '', lastRegionAoi: aoi })
 }
-
-export function AoiSelect({ regions, id = 'aoi-select' }: { regions: Region[]; id?: string }) {
-  const aoi = useApp((s) => s.aoi)
-  return (
-    <select id={id} className="field w-auto max-w-[220px]" value={aoi} aria-label="Area of interest" onChange={(e) => chooseArea(e.target.value)}>
-      <AreaOptions regions={regions} />
-    </select>
-  )
-}

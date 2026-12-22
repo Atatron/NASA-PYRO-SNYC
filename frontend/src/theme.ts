@@ -30,3 +30,23 @@ export function rampColor(v: number, max: number, r = ramp()): string {
 }
 /** Lower edge of every step, for legends (square-root scale). */
 export const rampBins = (max: number): number[] => ramp().map((_, i, a) => Math.round((i / a.length) ** 2 * max * 100) / 100)
+
+const themed = <T extends object>(light: T, dark: T): T => new Proxy(light, {
+  get: (_, key) => Reflect.get(pick(light, dark), key), has: (_, key) => key in pick(light, dark), ownKeys: () => Reflect.ownKeys(pick(light, dark)), getOwnPropertyDescriptor: (_, key) => Reflect.getOwnPropertyDescriptor(pick(light, dark), key),
+})
+/** Days and cells against what is usual: grey is normal, blue below, and the steps of the heat ramp above. */
+export const BAND_COLOR: Record<string, string> = themed({ exceptional: '#8f2f0d', 'well above normal': '#e5651d', 'above normal': '#ffb45e', normal: '#b9bdc3', 'below normal': '#3d7fc4' },
+  { exceptional: '#ffe3b0', 'well above normal': '#ff7426', 'above normal': '#b8390f', normal: '#5b6067', 'below normal': '#5aa2ff' })
+export const TRACKER_COLOR: Record<string, string> = themed({ 'among the highest on record': '#8f2f0d', 'above the usual range': '#e5651d', 'within the usual range': '#8d939b', 'below the usual range': '#3d7fc4', 'among the lowest on record': '#1f4f8a' },
+  { 'among the highest on record': '#ffa544', 'above the usual range': '#e0561f', 'within the usual range': '#8f8d88', 'below the usual range': '#5aa2ff', 'among the lowest on record': '#a9ceff' })
+/** Estimates wear the ink of the harmonized series, never the heat of an observation. */
+export const estRamp = (): string[] => pick(['#eceef0', '#d4d8dc', '#b6bcc3', '#949ba4', '#717983', '#525a63', '#343a42', '#14171b'], ['#1c2025', '#30353b', '#494f56', '#666c73', '#868b91', '#a9adb1', '#cfd1d2', '#ffffff'])
+/** Size of a held-out error: blue, stronger where the error is larger. */
+export const errRamp = (): string[] => pick(['#eff6ff', '#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa', '#3b82f6', '#1d4ed8', '#1e3a8a'], ['#12233b', '#163259', '#1c477f', '#245da8', '#3277cf', '#5594e6', '#8bb7f3', '#cfe2fd'])
+/** Estimate against reference: blue too low, grey close to it, orange too high. Edges at 0.67, 0.8, 1.25 and 1.5 times. */
+export const ratioSteps = (): string[] => pick(['#1f4f8a', '#7fb0e2', '#c3c7cc', '#ffb45e', '#bf4512'], ['#8fc2ff', '#3a78c2', '#6c7178', '#d6451a', '#ffb066'])
+export const ratioColor = (r: number | null): string => (r === null ? 'transparent' : ratioSteps()[r < 0.67 ? 0 : r < 0.8 ? 1 : r <= 1.25 ? 2 : r <= 1.5 ? 3 : 4])
+
+const luminance = (hex: string): number => [1, 3, 5].reduce((sum, i, k) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return sum + [0.2126, 0.7152, 0.0722][k] * (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) }, 0)
+/** Black or white, whichever reads better on a filled cell. */
+export const inkOn = (hex: string): string => { const l = luminance(hex); return (l + 0.05) / 0.053 > 1.05 / (l + 0.05) ? '#0b0d10' : '#ffffff' }

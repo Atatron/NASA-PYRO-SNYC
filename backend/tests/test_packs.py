@@ -133,3 +133,22 @@ def test_month_index_starts_at_the_first_of_the_month(env):
     packs.build(env / "packs")
     blob = (env / "packs" / "months" / "2023-09.bin").read_bytes()
     assert blob[4] == 21  # days 1 to 21, so that the client can index by day of month
+
+
+def test_context_files_and_restamp(env):
+    """The climate table and the areas are in the packs, and every file counts towards the version in their URLs."""
+    from pyrosync import climate
+    write_csv(env / "in" / "MODIS_SP" / "SYNTHETIC_TEST_FIXTURE_modis.csv", MODIS_HDR, [modis_row(date="2023-09-20"), modis_row(date="2023-09-21")])
+    do_import([env / "in"])
+    out = env / "packs"
+    first = packs.build(out)
+    table = json.loads((out / "climate.json").read_text(encoding="utf-8"))
+    assert [y["year"] for y in table["years"]] == [2023]
+    assert table["years"][0] == climate.season_phase(2023)
+    assert table["latest"] == climate.latest() and len(table["sources"]) == 2
+    regions = {r["id"]: r for r in json.loads((out / "regions.json").read_text(encoding="utf-8"))["regions"]}
+    assert 1.7e6 < regions["indonesia"]["km2"] < 2.0e6
+    (out / "passes.bin").write_bytes(b"orbits")
+    second = packs.restamp(out)
+    assert second != first["build"]
+    assert json.loads((out / "manifest.json").read_text(encoding="utf-8")) == {**first, "build": second}

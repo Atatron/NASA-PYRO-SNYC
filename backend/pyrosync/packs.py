@@ -13,7 +13,8 @@ Files (all little-endian):
                            gzip block per day with the columns of `DETECTION_COLUMNS`;
 * daily/<region>.bin       gzip: u16 detections[5 platforms][days], u8 known-platform bitmask[days], f32 fused[days];
 * pulse.bin                gzip: MODIS detections per 0.1 degree cell and month (sparse), for the record time-lapse;
-* regions.json             simplified outlines for drawing only (statistics use the full-resolution boundaries).
+* regions.json             simplified outlines for drawing only (statistics use the full-resolution boundaries), with areas;
+* climate.json             ONI and DMI per year with the phase of the dry season, and where the tables come from.
 
 Coordinates are stored in steps of 1/1300 degree of longitude and 1/3400 degree of latitude (about 85 m x 33 m, well inside
 one 375 m pixel). The steps divide every 0.01 degree cell evenly and values are rounded down, so a detection stays in the
@@ -33,7 +34,7 @@ import numpy as np
 import shapely
 
 from . import aoi as A
-from . import fusion
+from . import climate, fusion
 from . import query as Q
 from .config import APP_VERSION
 from .db import cursor, get_revision
@@ -217,26 +218,43 @@ def write_pulse(out: Path, first: date, last: date) -> dict:
 
 
 def write_regions(out: Path) -> int:
-    """Simplified outlines for drawing. Statistics never use them."""
+    """Simplified outlines for drawing. Statistics never use them; the areas come from the full boundaries."""
+    from .insights import _area_km2
     items = []
     for rid, r in A.regions().items():
         geom = shapely.simplify(r["geometry"], OUTLINE_TOLERANCE)
         polys = [p for p in shapely.get_parts(geom) if p.area >= OUTLINE_MIN_AREA] or list(shapely.get_parts(geom))[:1]
         p = r["properties"]
-        items.append({"id": rid, "name": p["name"], "kind": p["kind"], "bbox": [round(v, 3) for v in r["geometry"].bounds],
+        items.append({"id": rid, "name": p["name"], "kind": p["kind"], "km2": round(_area_km2(r["geometry"])), "bbox": [round(v, 3) for v in r["geometry"].bounds],
                       "rings": [[round(v, 3) for xy in q.exterior.coords for v in xy[:2]] for q in polys]})
     text = json.dumps({"tolerance_deg": OUTLINE_TOLERANCE, "regions": items}, ensure_ascii=False, separators=(",", ":"))
     (out / "regions.json").write_text(text, encoding="utf-8")
     return len(text)
 
 
+def write_climate(out: Path, first: date, last: date) -> None:
+    """The climate background of every year on record, so that the years can be compared before the API answers."""
+    table = {"years": [climate.season_phase(y) for y in range(first.year, last.year + 1)], "latest": climate.latest(),
+             "rules": climate.PHASE_RULES, "sources": climate.SOURCES}
+    (out / "climate.json").write_text(json.dumps(table, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
 def _fingerprint(out: Path) -> str:
     """Short hash over all pack files. The client adds it to every URL, so the files can be cached for good."""
     h = hashlib.sha256()
-    for path in sorted([*out.glob("months/*.bin"), *out.glob("daily/*.bin"), out / "pulse.bin", out / "regions.json"]):
+    single = [out / n for n in ("pulse.bin", "regions.json", "climate.json", "passes.bin")]
+    for path in sorted([*out.glob("months/*.bin"), *out.glob("daily/*.bin"), *(p for p in single if p.exists())]):
         h.update(path.name.encode())
         h.update(path.read_bytes())
     return h.hexdigest()[:12]
+
+
+def restamp(out: Path) -> str:
+    """New version for the URLs after one file was written on its own, such as the overpasses."""
+    path = out / "manifest.json"
+    manifest = {**json.loads(path.read_text(encoding="utf-8")), "build": _fingerprint(out)}
+    path.write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return manifest["build"]
 
 
 def build(out: Path, log=lambda _m: None) -> dict:
@@ -255,6 +273,7 @@ def build(out: Path, log=lambda _m: None) -> dict:
     daily = write_daily(out, first, last, [g for g, _ in groups] + [p for p, _ in provinces], log)
     pulse = write_pulse(out, first, last)
     regions_bytes = write_regions(out)
+    write_climate(out, first, last)
     manifest = {
         "format": FORMAT_VERSION, "build": _fingerprint(out), "app_version": APP_VERSION, "dataset_revision": get_revision(), "start": first.isoformat(),
         "end": last.isoformat(), "detections": sum(x["n"] for x in months), "box": list(BOX),

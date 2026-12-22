@@ -1,5 +1,5 @@
 // The whole record on one picture: a row per year, a cell per day, the total of each year beside it.
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { quantile, yearRows, yearTotal } from '../record/series'
 import { CHART_DARK, CHART_LIGHT, RAMP_DARK, RAMP_LIGHT } from '../theme'
 import { useApp } from '../state'
@@ -25,8 +25,9 @@ export interface MatrixProps {
 interface Layout { cells: Float32Array; bars: Float32Array; totals: number[]; known: boolean[] }
 
 /** Values as shares of the scale: a few extreme days must not turn the rest black. */
+export const matrixTop = (values: Float32Array): number => Math.max(1e-6, quantile(values, 0.996))
 function layoutOf(start: string, values: Float32Array): Layout {
-  const top = Math.max(1e-6, quantile(values, 0.996)), rows = yearRows({ start, end: addDays(start, values.length - 1) }), years = rows.map((r) => yearTotal(values, r)), sums = years.map((y) => y.total), most = Math.max(1e-6, ...sums)
+  const top = matrixTop(values), rows = yearRows({ start, end: addDays(start, values.length - 1) }), years = rows.map((r) => yearTotal(values, r)), sums = years.map((y) => y.total), most = Math.max(1e-6, ...sums)
   return { cells: values.map((v) => (v > 0 ? Math.sqrt(Math.min(1, v / top)) : v)), bars: Float32Array.from(sums, (s) => s / most), totals: sums, known: years.map((y) => y.known > 0) }
 }
 
@@ -86,10 +87,19 @@ export function RecordMatrix({ start, values, label, dark, selected, rowHeight =
     const y = TOP + (Number(iso.slice(0, 4)) - rows[0].year) * rowHeight, cw = cellW(width)
     return <span aria-hidden className={tone} style={{ position: 'absolute', left: YEAR_W + columnOf(iso) * cw - 3, top: y - 2, width: Math.max(7, cw + 6), height: rowHeight + 2, pointerEvents: 'none' }} />
   }
+  const step = (e: KeyboardEvent) => {
+    if (!selected || !values || !onPick) return
+    const years = ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[e.key], days = ({ ArrowLeft: -1, ArrowRight: 1, PageUp: -30, PageDown: 30 } as Record<string, number>)[e.key]
+    if (!years && !days) return
+    e.preventDefault()
+    const next = days ? addDays(selected, days) : `${Number(selected.slice(0, 4)) + years}${selected.slice(4) === '-02-29' ? '-02-28' : selected.slice(4)}`, k = diffDays(start, next)
+    if (k >= 0 && k < values.length) onPick(next)
+  }
+  const keys = onPick && selected ? { tabIndex: 0, role: 'slider', 'aria-label': `${label}. Arrow keys move by a day or a year`, 'aria-valuemin': 0, 'aria-valuemax': (values?.length ?? 1) - 1, 'aria-valuenow': diffDays(start, selected), 'aria-valuetext': selected, onKeyDown: step } : {}
   return (
-    <div ref={box} data-testid="record-matrix" className={onPick ? 'relative w-full cursor-pointer' : 'relative w-full'} style={{ height }} onPointerMove={move} onPointerLeave={() => { setOver(null); onHover?.(null) }}
+    <div ref={box} {...keys} data-testid="record-matrix" className={onPick ? 'relative w-full cursor-pointer' : 'relative w-full'} style={{ height }} onPointerMove={move} onPointerLeave={() => { setOver(null); onHover?.(null) }}
       onClick={(e) => { const d = dayAt(e as unknown as PointerEvent); if (d) onPick?.(d.date) }}>
-      <canvas ref={ref} className="h-full w-full" role="img" aria-label={label} />
+      <canvas ref={ref} className="h-full w-full" {...(onPick ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label })} />
       {mark(over, night ? 'border border-white/70' : 'border border-black/60')}{mark(selected, night ? 'border-2 border-white' : 'border-2 border-black')}
       {to && <table className="sr-only"><caption>{label}, total per year</caption><tbody>{rows.map((r, i) => <tr key={r.year}><th scope="row">{r.year}</th><td>{Math.round(to.totals[i]).toLocaleString('en-US')}</td></tr>)}</tbody></table>}
     </div>

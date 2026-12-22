@@ -16,28 +16,14 @@ export function Info({ children, label = 'More information' }: { children: React
   return (
     <span className="relative inline-block align-middle">
       <button type="button" aria-label={label} aria-expanded={open} aria-describedby={open ? id : undefined}
-        className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border border-line text-[10px] font-bold text-muted hover:text-ink"
-        onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>i</button>
+        className="ml-1.5 inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border border-edge text-[11px] font-bold text-muted hover:border-ink hover:text-ink active:bg-soft"
+        onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>?</button>
       {open && (
-        <span id={id} role="tooltip" className="absolute left-1/2 top-5 z-[1200] w-72 -translate-x-1/2 rounded-lg border border-line bg-panel p-3 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-ink shadow-lg">
+        <span id={id} role="tooltip" className="absolute left-1/2 top-6 z-[1200] w-[min(18rem,80vw)] -translate-x-1/2 border border-line bg-raised p-3 text-left text-xs font-normal leading-relaxed text-ink">
           {children}
         </span>
       )}
     </span>
-  )
-}
-
-export function Panel({ title, info, actions, children, className, id }: { title?: ReactNode; info?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; id?: string }) {
-  return (
-    <section className={cls('panel p-4', className)} aria-labelledby={id}>
-      {(title || actions) && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          {title && <h2 id={id} className="text-sm font-semibold">{title}{info && <Info>{info}</Info>}</h2>}
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-        </div>
-      )}
-      {children}
-    </section>
   )
 }
 
@@ -63,26 +49,26 @@ export function Seg<T extends string | number>({ value, options, onChange, label
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line px-4 py-6 text-center">
-      <p className="text-sm font-semibold">{title}</p>
-      {children && <div className="max-w-md text-xs text-muted">{children}</div>}
+    <div className="max-w-[60ch] py-2">
+      <p className="text-[15px] font-bold">{title}</p>
+      {children && <div className="mt-1 text-sm leading-relaxed text-muted">{children}</div>}
     </div>
   )
 }
 
-export function Loading({ label = 'Loading…' }: { label?: string }) {
-  return <div className="flex items-center gap-2 text-xs text-muted" role="status"><span className="spinner" aria-hidden />{label}</div>
+export function Loading({ label = 'Loading' }: { label?: string }) {
+  return <div className="flex items-center gap-2 text-[13px] text-muted" role="status"><span className="spinner" aria-hidden />{label}</div>
 }
 
 export function ErrorNote({ msg }: { msg: string }) {
-  return <div role="alert" className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{msg}</div>
+  return <div role="alert" className="note-warn max-w-[76ch] px-3 py-2 text-[13px] leading-relaxed">{msg}</div>
 }
 
 export function Warnings({ items }: { items?: string[] }) {
   if (!items || !items.length) return null
   return (
     <ul className="space-y-1">
-      {items.map((w, i) => <li key={i} className="rounded-md bg-amber-50 px-2 py-1 text-[11px] leading-snug text-amber-900 dark:bg-amber-950 dark:text-amber-200">⚠ {w}</li>)}
+      {items.map((w, i) => <li key={i} className="note-warn px-2 py-1 text-xs leading-snug">{w}</li>)}
     </ul>
   )
 }
@@ -132,8 +118,24 @@ export function Icon({ name, className = 'h-4 w-4' }: { name: string; className?
 }
 
 export function StatusSwatch({ status, color }: { status: string; color?: string }) {
-  if (status === 'unknown') return <span className="hatch inline-block h-3 w-3 rounded-sm border border-zinc-400" aria-hidden />
-  if (status === 'zero_reported') return <span className="inline-block h-3 w-3 rounded-sm border border-zinc-300 bg-zinc-100 dark:bg-zinc-800" aria-hidden />
-  if (status === 'outside_range' || status === 'sensor_unavailable') return <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-zinc-300" aria-hidden />
-  return <span className="inline-block h-3 w-3 rounded-sm" style={{ background: color ?? '#f59e0b' }} aria-hidden />
+  const box = 'inline-block h-3 w-3 shrink-0'
+  if (status === 'unknown') return <span className={cls(box, 'hatch border border-edge')} aria-hidden />
+  if (status === 'zero_reported') return <span className={cls(box, 'border border-edge')} aria-hidden />
+  if (status === 'outside_range' || status === 'sensor_unavailable') return <span className={cls(box, 'border border-dashed border-edge')} aria-hidden />
+  return <span className={box} style={{ background: color ?? 'var(--c-ink)' }} aria-hidden />
+}
+
+/** Frame of the pages that still have the 1.x layout; it goes when the last of them is rebuilt with atlas/Sheet. */
+export function Panel({ title, info, actions, children, className, id }: { title?: ReactNode; info?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section className={cls('panel p-4', className)} aria-labelledby={id}>
+      {(title || actions) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {title && <h2 id={id} className="text-sm font-semibold">{title}{info && <Info>{info}</Info>}</h2>}
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+      )}
+      {children}
+    </section>
+  )
 }

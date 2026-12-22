@@ -1,4 +1,5 @@
 // What the controls and the pointer do to the globe.
+import { EARTH_KM } from '../record/geo'
 import { circleId, useApp } from '../state'
 import { addDays } from '../util'
 import type { FireHit } from '../stage/pick'
@@ -38,6 +39,13 @@ export function clickGlobe(stage: Stage | null, hit: FireHit | null, ground: [nu
     return
   }
   selectFire(stage, hit)
+}
+
+/** Opens the globe above a place, high enough to see about `km` kilometres of it. */
+export function visitPlace(lon: number, lat: number, km: number): void {
+  const pose: Pose = { lon, lat, dist: (km * 1.6) / EARTH_KM, bearing: 0, pitch: 0 }
+  useGlobe.getState().set({ goal: pose })
+  useApp.getState().set({ page: 'explore', surface: 'globe', camera: spellPose(pose) })
 }
 
 /** Date of a detection: the window ends on the chosen day. */

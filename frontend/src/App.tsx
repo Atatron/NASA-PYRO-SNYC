@@ -1,16 +1,17 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { clearCache, setCacheRevision, useApi, useLoadProgress, type Inventory, type Region } from './api'
+import { clearCache, setCacheRevision, useLoadProgress, type Inventory, type Region } from './api'
 import pkg from '../package.json'
 import { ContextBar } from './components/ContextBar'
 import { BottomNav, Header } from './components/Header'
-import { Icon, Loading } from './components/ui'
-import { WorkspaceTabs } from './components/WorkspaceTabs'
+import { Loading } from './components/ui'
+import { PageFoot, Views } from './components/Views'
 import { useInventory, useRegions } from './hooks'
 import { useApp } from './state'
 import { cls, fmtNum } from './util'
 import { useView } from './workspace'
 import GlobePage from './pages/GlobePage'
 // the analysis pages load on demand: the globe and its opening need none of them
+const Season = lazy(() => import('./season/Season').then((m) => ({ default: m.Season })))
 const FlatMap = lazy(() => import('./pages/FlatMap'))
 const CalendarPage = lazy(() => import('./pages/CalendarPage'))
 const HistoryPage = lazy(() => import('./pages/HistoryPage'))
@@ -42,41 +43,44 @@ export default function App() {
   )
 }
 
+/** Pages that can draw from the packed record show it at once; the others wait for the analysis server. */
+const NEEDS_SERVER = new Set(['explore', 'story', 'workbench'])
+
 function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inventory | null; error: string | null } }) {
-  const s = useApp(), view = useView(), empty = inv.data?.observations_total === 0
+  const s = useApp(), view = useView(), empty = inv.data?.observations_total === 0, waiting = !inv.data && NEEDS_SERVER.has(s.page)
   return (
     <>
       <ContextBar regions={regions} inventory={inv.data} />
       <LoadBar />
-      <DemoNote />
-      <main id="main" className="min-h-0 flex-1 overflow-auto max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
-        {!empty && inv.data && <WorkspaceTabs />}
-        {inv.error && <div className="p-6"><div role="alert" className="panel p-4 text-sm">The analysis server does not answer ({inv.error}). The globe works without it; reload this page in a minute. Running it yourself: start the backend first.</div></div>}
-        <Suspense fallback={<div className="p-6"><Loading label="Loading the page" /></div>}>
+      <main id="main" key={`${s.page}${view.insView}${view.wbView}`} className="min-h-0 flex-1 overflow-auto max-md:pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+        {!empty && <Views />}
+        {inv.error && <div className="mx-auto max-w-[1560px] px-4 pt-6 md:px-8 lg:px-12"><div role="alert" className="note-warn max-w-[80ch] px-3 py-2 text-sm">The analysis server does not answer ({inv.error}). Figures drawn from the packed record still work. Reload this page in a minute for the rest, or start the backend if you run PyroSync yourself.</div></div>}
+        <Suspense fallback={<Waiting label="Loading the page" />}>
           {empty && s.page !== 'data' ? <NothingImported />
-            : s.page === 'data' ? <DataMethods />
-              : !inv.data ? (!inv.error && <div className="p-6"><Loading label="Waking the analysis server. The first visit in a while takes up to 20 seconds." /></div>)
+            : waiting ? (!inv.error && <Waiting label="Waking the analysis server. The first visit in a while takes up to 20 seconds." />)
+              : s.page === 'data' ? <DataMethods />
                 : s.page === 'explore' || s.page === 'story' ? <FlatMap />
                   : s.page === 'calendar' ? <CalendarPage />
                     : s.page === 'history' ? <HistoryPage />
                       : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
-                        : s.page === 'insights' ? <InsightsPage regions={regions} view={view.insView} />
+                        : s.page === 'insights' ? <>{view.insView === 'tracker' && <Season />}<InsightsPage regions={regions} view={view.insView} /></>
                           : <Workbench view={view.wbView} />}
         </Suspense>
+        <PageFoot />
       </main>
     </>
   )
 }
 
+const Waiting = ({ label }: { label: string }) => <div className="mx-auto min-h-[60vh] max-w-[1560px] px-4 pt-12 md:px-8 lg:px-12"><Loading label={label} /></div>
+
 function NothingImported() {
   const set = useApp((s) => s.set)
   return (
-    <div className="mx-auto max-w-xl p-8">
-      <div className="panel p-6">
-        <h1 className="display text-xl">No data imported yet</h1>
-        <p className="mt-2 text-sm text-muted">Import FIRMS MODIS and VIIRS files (CSV or ZIP) to begin. Nothing is shown until real observations exist.</p>
-        <button type="button" className="btn btn-primary mt-4" onClick={() => set({ page: 'data' })}>Go to Methods, Import</button>
-      </div>
+    <div className="mx-auto max-w-[1560px] px-4 pt-12 md:px-8 lg:px-12">
+      <h1 className="display text-3xl">No data imported yet</h1>
+      <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-muted">Import FIRMS files of MODIS and VIIRS, as CSV or ZIP. Nothing is shown until real observations exist.</p>
+      <button type="button" className="btn btn-primary mt-6" onClick={() => set({ page: 'data' })}>Import FIRMS files</button>
     </div>
   )
 }
@@ -116,18 +120,6 @@ function useRevisionPolling() {
     }, 60000)
     return () => window.clearInterval(id)
   }, [])
-}
-
-function DemoNote() {
-  const health = useApi<{ readonly?: boolean; demo_note?: string | null }>('/api/health'), view = useView()
-  if (!health.data?.readonly || view.demoHidden) return null
-  const hide = () => { view.set({ demoHidden: true }); try { sessionStorage.setItem('pyrosync-demo-bar', 'hidden') } catch { /* storage unavailable: it comes back on the next visit */ } }
-  return (
-    <div className="flex items-start gap-2 border-b border-line bg-soft px-4 py-1.5 text-xs text-muted lg:px-6" role="note" data-testid="demo-bar">
-      <span className="min-w-0 flex-1">Read-only online version. {health.data.demo_note ?? ''} New data can be imported in a local installation.</span>
-      <button type="button" className="-my-1 flex h-7 w-7 shrink-0 items-center justify-center hover:text-ink active:bg-line" aria-label="Dismiss this note" onClick={hide}><Icon name="x" className="h-3.5 w-3.5" /></button>
-    </div>
-  )
 }
 
 /** Thin progress line: finished against started data requests of the current burst. */
