@@ -1,7 +1,7 @@
 // Loads day blocks, unpacks them and adds overpass geometry off the main thread.
 // A single day is read with an HTTP range request (about 0.1 MB); `warm` fetches the whole month for scrubbing and playback.
 import { decodeDay, decodePasses, gunzip, passesOn, readMonthIndex, type Manifest, type MonthIndex, type PassTable } from './format'
-import { toInstances, type Instances } from './frame'
+import { EMPTY, toInstances, type Instances } from './frame'
 import type { Pass, Platform } from './orbit'
 
 export type Request =
@@ -63,11 +63,10 @@ const dayNumber = (date: string, epoch: number) => Math.round((Date.parse(date) 
 async function loadDay(date: string): Promise<Instances> {
   if (!manifest) throw new Error('Record is not open')
   const key = date.slice(0, 7), entry = manifest.months.find((x) => x.m === key)
-  const none: Instances = { n: 0, geo: new Uint16Array(0), obs: new Uint8Array(0), foot: new Uint8Array(0) }
-  if (!entry) return none
+  if (!entry) return EMPTY
   const [index, table] = await Promise.all([monthIndex(key, entry.bytes), passTable])
   const d = index.days[Number(date.slice(8)) - 1]
-  if (!d || d.n === 0) return none
+  if (!d || d.n === 0) return EMPTY
   const raw = await gunzip(await part(key, d.from, d.to))
   const passes: Partial<Record<Platform, Pass[]>> = {}
   if (table) for (const p of manifest.platforms) passes[p] = passesOn(table, p, dayNumber(date, table.epoch))
@@ -91,7 +90,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       return
     }
     const day = await loadDay(q.date)
-    self.postMessage({ id: q.id, ok: true, day } satisfies Reply, { transfer: [day.geo.buffer, day.obs.buffer, day.foot.buffer] })
+    self.postMessage({ id: q.id, ok: true, day } satisfies Reply, { transfer: day.n ? [day.geo.buffer, day.obs.buffer, day.foot.buffer] : [] }) // empty days share one set of arrays
   } catch (err) {
     self.postMessage({ id: q.id, ok: false, error: (err as Error).message } satisfies Reply)
   }

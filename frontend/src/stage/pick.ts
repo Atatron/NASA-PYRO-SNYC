@@ -20,6 +20,7 @@ export interface FireHit {
   scanKm: number
   trackKm: number
   exact: boolean // pixel size and time come from a matching overpass
+  province: number // place in the manifest's province list + 1, 0: outside Indonesia
 }
 
 const REACH = 9 // pixels
@@ -29,7 +30,7 @@ export function describeFire(d: Instances, grid: Grid, i: number): FireHit {
   return {
     index: i, lon: grid.box[0] + (d.geo[k] + 0.5) / grid.steps_per_degree[0], lat: grid.box[1] + (d.geo[k + 1] + 0.5) / grid.steps_per_degree[1],
     platform: grid.platforms[platformOf(flags)], day: d.obs[k + 3], minute: d.geo[k + 2] / 30, frp: frpMW(d.obs[k], grid.frp), confidence: d.obs[k + 1],
-    night: isNight(flags), type: typeOf(flags), scanKm: d.foot[k] / 40, trackKm: d.foot[k + 1] / 40, exact: (d.obs[k + 2] & GEOMETRY_KNOWN) !== 0,
+    night: isNight(flags), type: typeOf(flags), scanKm: d.foot[k] / 40, trackKm: d.foot[k + 1] / 40, exact: (d.obs[k + 2] & GEOMETRY_KNOWN) !== 0, province: d.geo[k + 3] & 255,
   }
 }
 
@@ -41,7 +42,7 @@ export function pickFire(d: Instances, grid: Grid, v: View, pose: Pose, x: numbe
   const reach = (degreesPerPixel({ ...pose, dist }, v.lens) * REACH + 0.02) * 2.2 // generous: slanted views stretch the ground
   const [perLon, perLat] = grid.steps_per_degree, toStep = (deg: number, per: number) => clamp(Math.round(deg * per), 0, 65535)
   const w = toStep(g[0] - reach - grid.box[0], perLon), e = toStep(g[0] + reach - grid.box[0], perLon), s = toStep(g[1] - reach - grid.box[1], perLat), n = toStep(g[1] + reach - grid.box[1], perLat)
-  const limit = until === null ? 65535 : until * 30, last = until === null ? 256 : lastDay(d)
+  const limit = until === null ? 65535 : until * 30, last = until === null ? 256 : d.last
   let best = -1, near = Infinity
   for (let i = 0, k = 0; i < d.n; i++, k += 4) {
     if (d.geo[k] < w || d.geo[k] > e || d.geo[k + 1] < s || d.geo[k + 1] > n || d.foot[k + 3] === HIDDEN || (d.obs[k + 3] === last && d.geo[k + 2] > limit)) continue
@@ -52,10 +53,4 @@ export function pickFire(d: Instances, grid: Grid, v: View, pose: Pose, x: numbe
     if (off < Math.max(REACH, size) && off < near) { near = off; best = i }
   }
   return best < 0 ? null : describeFire(d, grid, best)
-}
-
-function lastDay(d: Instances): number {
-  let m = 0
-  for (let k = 3; k < d.n * 4; k += 4) if (d.obs[k] > m) m = d.obs[k]
-  return m
 }

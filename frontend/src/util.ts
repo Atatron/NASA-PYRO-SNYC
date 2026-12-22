@@ -39,19 +39,12 @@ export function fmtDate(d: ISODate): string {
   return `${dd} ${MON3[m - 1]} ${y}`
 }
 export function fmtNum(v: number | null | undefined, digits = 0): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—'
+  if (v === null || v === undefined || Number.isNaN(v)) return 'n/a'
   return v.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
 }
 
-// Sensor colors: consistent everywhere, distinguishable, not red (red is reserved for documented exceedances).
-export const SERIES_COLOR: Record<string, string> = {
-  MODIS: '#0f766e',
-  VIIRS_N20: '#d97706',
-  VIIRS_N21: '#7c3aed',
-  VIIRS_SNPP: '#2563eb',
-  UNION: '#3f3f46',
-  FUSED: '#a21caf',
-}
+// Colours live in theme.ts because they follow the light and dark theme.
+export { SERIES_COLOR, ramp, rampBins, rampColor } from './theme'
 export const SERIES_SHORT: Record<string, string> = {
   MODIS: 'MODIS',
   VIIRS_N20: 'VIIRS NOAA-20',
@@ -69,19 +62,6 @@ export const METRIC_INFO: Record<string, { label: string; unit: string; short: s
   frp_sum: { label: 'Summed FRP', unit: 'MW (sum)', short: 'MW Σ' },
   frp_max: { label: 'Maximum FRP', unit: 'MW', short: 'MW max' },
   frp_mean: { label: 'Mean FRP', unit: 'MW', short: 'MW mean' },
-}
-
-// Sequential activity ramp (pale amber -> deep burnt orange). Zero and unknown have their own encodings.
-export const RAMP = ['#fef3c7', '#fde68a', '#fcd34d', '#fbbf24', '#f59e0b', '#ea580c', '#c2410c', '#7c2d12']
-export function rampColor(v: number, max: number): string {
-  if (max <= 0) return RAMP[0]
-  const t = Math.min(1, Math.max(0, v / max))
-  const i = Math.min(RAMP.length - 1, Math.floor(Math.sqrt(t) * RAMP.length))
-  return RAMP[i]
-}
-export function rampBins(max: number): number[] {
-  // lower edges per bin (sqrt scale) for legends
-  return RAMP.map((_, i) => Math.round(((i / RAMP.length) ** 2) * max * 100) / 100)
 }
 
 export const STATUS_LABEL: Record<string, string> = {

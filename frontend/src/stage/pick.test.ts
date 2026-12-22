@@ -12,7 +12,7 @@ const pose: Pose = { lon: 114, lat: -2, dist: 0.05, bearing: 0, pitch: 0 }
 /** lon, lat, minute, flags, day index, visibility */
 type Row = [number, number, number, number, number, number]
 function instances(rows: Row[]): Instances {
-  const d: Instances = { n: rows.length, geo: new Uint16Array(rows.length * 4), obs: new Uint8Array(rows.length * 4), foot: new Uint8Array(rows.length * 4) }
+  const d: Instances = { n: rows.length, geo: new Uint16Array(rows.length * 4), obs: new Uint8Array(rows.length * 4), foot: new Uint8Array(rows.length * 4), last: Math.max(...rows.map((r) => r[4])) }
   rows.forEach(([lon, lat, minute, flags, day, seen], i) => {
     d.geo.set([Math.floor((lon - 94) * 1300), Math.floor((lat + 12) * 3400), minute * 30, 0], i * 4)
     d.obs.set([100, 2, flags, day], i * 4)

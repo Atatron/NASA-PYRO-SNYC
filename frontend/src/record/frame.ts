@@ -9,7 +9,9 @@ export interface Instances {
   geo: Uint16Array // lon step, lat step, sighting time (2 s steps), province + 256 * group bits
   obs: Uint8Array // FRP code, confidence, flags, day index within the frame
   foot: Uint8Array // pixel size along scan and track (km * 40), scan heading (0..255 over 180°), visibility
+  last: number // index of the last day of the frame, whether it has detections or not
 }
+export const EMPTY: Instances = { n: 0, geo: new Uint16Array(0), obs: new Uint8Array(0), foot: new Uint8Array(0), last: 0 }
 export const TIME_STEPS = 43200 // 2 s steps per day
 export const GEOMETRY_KNOWN = 0x80 // flag bit: an overpass explains this detection's time and position
 export const HIDDEN = 0, OUTSIDE = 1, INSIDE = 2
@@ -48,7 +50,7 @@ export function toInstances(day: DayColumns, grid: Pick<Manifest, 'box' | 'steps
     foot[k + 1] = Math.min(255, Math.round(size.track * 40))
     foot[k + 2] = Math.round((heading / 180) * 255)
   }
-  return { n, geo, obs, foot }
+  return { n, geo, obs, foot, last: 0 }
 }
 
 /** Direction of the scan line at ground point `g`, in degrees clockwise from north, folded to 0..180. */
@@ -59,7 +61,7 @@ function scanHeading(g: Vec3, ahead: Vec3): number {
 
 export function joinDays(days: Instances[]): Instances {
   const n = days.reduce((s, d) => s + d.n, 0)
-  const out: Instances = { n, geo: new Uint16Array(n * 4), obs: new Uint8Array(n * 4), foot: new Uint8Array(n * 4) }
+  const out: Instances = { n, geo: new Uint16Array(n * 4), obs: new Uint8Array(n * 4), foot: new Uint8Array(n * 4), last: days.length - 1 }
   let at = 0
   days.forEach((d, i) => {
     out.geo.set(d.geo, at)
@@ -126,8 +128,7 @@ export function applyFilters(d: Instances, grid: Pick<Manifest, 'box' | 'steps_p
   const ok = qualityTest(f, grid.platforms), inside = areaTest(area)
   const [lon0, lat0] = grid.box, [perLon, perLat] = grid.steps_per_degree
   const count = new Array(grid.platforms.length).fill(0), last = new Array(grid.platforms.length).fill(0)
-  let visible = 0, lastIndex = 0
-  for (let k = 3; k < d.n * 4; k += 4) lastIndex = Math.max(lastIndex, d.obs[k])
+  let visible = 0
   for (let i = 0, k = 0; i < d.n; i++, k += 4) {
     let v = HIDDEN
     if (ok(d.obs[k + 1], d.obs[k + 2] & 0x7f)) {
@@ -137,7 +138,7 @@ export function applyFilters(d: Instances, grid: Pick<Manifest, 'box' | 'steps_p
       if (hit) {
         const p = platformOf(d.obs[k + 2])
         count[p]++
-        if (d.obs[k + 3] === lastIndex) last[p]++
+        if (d.obs[k + 3] === d.last) last[p]++
       }
     }
     d.foot[k + 3] = v
@@ -146,10 +147,13 @@ export function applyFilters(d: Instances, grid: Pick<Manifest, 'box' | 'steps_p
   return { inside: named(count), visible, lastDay: named(last) }
 }
 
-export interface Cell { ci: number; cj: number; by: number[] } // counts per platform, in manifest order
+export interface Cell { ci: number; cj: number; by: number[]; value: number } // `by`: counts per platform, in manifest order
 
-/** Counts per grid cell, with the API's cell indices (`GRID_DOC` in query.py). Only detections inside the area. */
-export function gridCells(d: Instances, grid: Pick<Manifest, 'box' | 'steps_per_degree' | 'platforms'>, size: number): Cell[] {
+/**
+ * Counts per grid cell, with the API's cell indices (`GRID_DOC` in query.py). Only detections inside the area.
+ * `value` adds up `weight(platform, day)` of every detection (1 without a weight): one satellite, or the harmonized index.
+ */
+export function gridCells(d: Instances, grid: Pick<Manifest, 'box' | 'steps_per_degree' | 'platforms'>, size: number, weight: (platform: number, day: number) => number = () => 1): Cell[] {
   const hundredths = Math.round(size * 100), np = grid.platforms.length
   const [lon0, lat0] = grid.box, [perLon, perLat] = grid.steps_per_degree
   const x0 = Math.round((lon0 + 180) * 100), y0 = Math.round((lat0 + 90) * 100), sx = perLon / 100, sy = perLat / 100
@@ -159,8 +163,10 @@ export function gridCells(d: Instances, grid: Pick<Manifest, 'box' | 'steps_per_
     const ci = Math.floor((x0 + Math.floor(d.geo[k] / sx)) / hundredths), cj = Math.floor((y0 + Math.floor(d.geo[k + 1] / sy)) / hundredths)
     const key = ci * 40000 + cj
     let c = cells.get(key)
-    if (!c) { c = { ci, cj, by: new Array(np).fill(0) }; cells.set(key, c) }
-    c.by[platformOf(d.obs[k + 2])]++
+    if (!c) { c = { ci, cj, by: new Array(np).fill(0), value: 0 }; cells.set(key, c) }
+    const p = platformOf(d.obs[k + 2])
+    c.by[p]++
+    c.value += weight(p, d.obs[k + 3])
   }
   return [...cells.values()]
 }

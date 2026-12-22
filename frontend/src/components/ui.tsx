@@ -89,6 +89,9 @@ export function Warnings({ items }: { items?: string[] }) {
 
 export function Icon({ name, className = 'h-4 w-4' }: { name: string; className?: string }) {
   const p: Record<string, ReactNode> = {
+    globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 2.6 4.2 5.6 4.2 9S15 18.4 12 21c-3-2.6-4.2-5.6-4.2-9S9 5.6 12 3" /></>,
+    down: <path d="m6 9 6 6 6-6" />,
+    target: <><circle cx="12" cy="12" r="7" /><path d="M12 2v5m0 10v5M2 12h5m10 0h5" /></>,
     map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 0v14m6-12v14" />,
     cal: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4m8-4v4" /></>,
     chart: <path d="M4 20V10m6 10V4m6 16v-7m6 7H2" />,

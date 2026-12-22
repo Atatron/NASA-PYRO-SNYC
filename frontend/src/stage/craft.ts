@@ -59,19 +59,22 @@ vec3 surroundings(vec3 dir, float blur) {
   vec3 p = normalize(vWorld + dir * (-b - sqrt(max(h, 0.0))));
   float cloud = smoothstep(0.42, 0.72, noise(p * 14.0) * 0.6 + noise(p * 41.0) * 0.4);
   vec3 day = mix(vec3(0.05, 0.105, 0.2), vec3(0.72, 0.76, 0.8), mix(cloud, 0.4, blur));
-  float rim = smoothstep(0.12, 0.0, abs(h));
+  float rim = smoothstep(0.12 + 0.3 * blur, 0.0, abs(h));
   return hit * (day + vec3(0.1, 0.2, 0.42) * rim) * smoothstep(-0.12, 0.6, dot(p, uSun));
 }
 
 void main() {
   vec3 n = normalize(vNormal), v = normalize(uEye - vWorld), base = uColour;
   if (!gl_FrontFacing) n = -n;
-  float rough = uRough, metal = uMetal;
+  float rough = uRough, metal = uMetal, mirror = uRough;
+  vec3 broad = n; // foil: the picture it reflects follows the blanket, the sun glints follow the wrinkles
   if (uKind > 0.5 && uKind < 1.5) { // foil blankets: quilted and crinkled
     vec3 q = vLocal * 95.0;
     vec3 wrinkle = vec3(noise(q), noise(q + 31.7), noise(q + 77.1)) + 0.6 * vec3(noise(q * 2.9), noise(q * 2.9 + 11.0), noise(q * 2.9 + 53.0)) - 0.8;
-    n = normalize(n + wrinkle * 0.42);
-    base *= 0.82 + 0.3 * noise(q * 0.4);
+    broad = normalize(n + wrinkle * 0.09);
+    n = normalize(n + wrinkle * 0.3);
+    mirror = 0.95;
+    base *= 0.8 + 0.3 * noise(q * 0.4);
   } else if (uKind > 1.5) { // cells with silver connectors, on the lit side only
     vec3 g = abs(fract(vLocal * 46.0) - 0.5);
     vec3 a = abs(normalize(cross(dFdx(vLocal), dFdy(vLocal))));
@@ -79,7 +82,7 @@ void main() {
     base = mix(base, vec3(0.32, 0.33, 0.36), smoothstep(0.47 - width, 0.49, line) * (1.0 - smoothstep(0.1, 0.5, width)));
   }
   float nv = max(dot(n, v), 1e-3), nl = max(dot(n, uSun), 0.0);
-  vec3 f0 = mix(vec3(0.045), base, metal), h = normalize(uSun + v), r = reflect(-v, n);
+  vec3 f0 = mix(vec3(0.045), base, metal), h = normalize(uSun + v), r = reflect(-v, uKind > 0.5 && uKind < 1.5 ? broad : n);
   float a2 = pow(rough, 4.0), nh = max(dot(n, h), 0.0), d = nh * nh * (a2 - 1.0) + 1.0;
   float k = (rough + 1.0) * (rough + 1.0) / 8.0, geo = 1.0 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k) * 4.0);
   vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
@@ -89,7 +92,7 @@ void main() {
   vec3 up = normalize(vWorld);
   float below = 0.5 - 0.5 * dot(n, up);
   c += base * (1.0 - metal) * surroundings(-up, 1.0) * below * 0.75; // light from the Earth below
-  c += grazing * surroundings(r, rough) * 1.05;
+  c += grazing * surroundings(r, mirror) * 1.05;
   c += (base + 0.04) * (0.006 + uFill * (0.35 + 0.65 * nv));
   outColor = vec4(min(c, vec3(9.0)), 0.0);
 }`

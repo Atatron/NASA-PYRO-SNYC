@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useApi, type Daily, type Weeks } from '../api'
 import { useDaily, useElevated, useSeriesParams } from '../hooks'
 import { useApp } from '../state'
-import { MON3, MONTHS, METRIC_INFO, RAMP, SERIES_COLOR, SERIES_SHORT, STATUS_LABEL, addDays, cls, daysInMonth, fmtDate, fmtNum, isoWeekday, rampBins, rampColor } from '../util'
+import { MON3, MONTHS, METRIC_INFO, ramp, SERIES_COLOR, SERIES_SHORT, STATUS_LABEL, addDays, cls, daysInMonth, fmtDate, fmtNum, isoWeekday, rampBins, rampColor } from '../util'
 import { Empty, ErrorNote, Icon, Loading, Panel, Seg, StatusSwatch } from '../components/ui'
 import { DayControls } from '../components/Timeline'
 import { FusionBanner, FusionHistory } from '../components/FusionParts'
@@ -31,7 +31,7 @@ function cellStyle(info: DayInfo, max: number, color: string): { className: stri
   if (info.status === 'outside_range') return { className: 'border border-dashed border-line text-muted/60' }
   if (!info.value) return { className: 'border border-line bg-soft text-muted' }
   const bg = rampColor(info.value, max)
-  const dark = RAMP.indexOf(bg) >= 5
+  const dark = ramp().indexOf(bg) >= 5
   return { className: cls('border border-transparent', dark ? 'text-white' : 'text-zinc-900'), style: { background: bg, boxShadow: `inset 0 -3px 0 ${color}22` } }
 }
 
@@ -141,7 +141,7 @@ export default function CalendarPage() {
                 })}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]" aria-label="Calendar legend">
-                <span className="flex items-center gap-1">{METRIC_INFO[s.metric].unit}: {rampBins(max).slice(1).map((b, i) => <span key={i} className="inline-block h-3 w-4" style={{ background: RAMP[i + 1] }} title={`≥ ${b}`} />)}<span>max {fmtNum(max, 1)}</span></span>
+                <span className="flex items-center gap-1">{METRIC_INFO[s.metric].unit}: {rampBins(max).slice(1).map((b, i) => <span key={i} className="inline-block h-3 w-4" style={{ background: ramp()[i + 1] }} title={`≥ ${b}`} />)}<span>max {fmtNum(max, 1)}</span></span>
                 <span className="flex items-center gap-1"><StatusSwatch status="zero_reported" />zero reported</span>
                 <span className="flex items-center gap-1"><StatusSwatch status="unknown" />unknown coverage</span>
                 <span className="flex items-center gap-1"><StatusSwatch status="outside_range" />outside range</span>

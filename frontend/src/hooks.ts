@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
-import { useApi, type Daily, type Elevated, type Frame, type Inventory } from './api'
+import { useEffect, useMemo, useState } from 'react'
+import { useApi, type Daily, type Elevated, type Frame, type Inventory, type Region } from './api'
+import { loadOutlines } from './record/client'
 import { displayBbox, displayGrid, filterParams, useApp, type AppState } from './state'
 import type { FusionFrame } from './fusion'
 
@@ -13,6 +14,16 @@ export function useFilterQS(): string {
 export function useInventory() {
   const rev = useApp((s) => s.revision)
   return useApi<Inventory>(`/api/inventory?_rev=${rev}`)
+}
+
+/** The 41 selectable areas: from the packed record at once, from the server when that is not there. */
+export function useRegions(): Region[] {
+  const [packed, setPacked] = useState<Region[] | null | undefined>(undefined)
+  useEffect(() => {
+    loadOutlines().then((o) => setPacked(o.map((r) => ({ id: `region:${r.id}`, name: r.name, kind: r.kind, bbox: r.bbox, source: 'Natural Earth 1:10m', license: 'Public domain', note: '', simplification_tolerance_deg: 0 }))), () => setPacked(null))
+  }, [])
+  const server = useApi<{ regions: Region[] }>(packed === null ? '/api/regions' : null)
+  return packed ?? server.data?.regions ?? []
 }
 
 export function useDaily() {

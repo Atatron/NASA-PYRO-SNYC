@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { columnsFromRows } from './client'
 import { decodeDaily, decodeDay, decodePasses, frpMW, gunzip, passesOn, platformOf, readMonthIndex, type Manifest } from './format'
-import { GEOMETRY_KNOWN, INSIDE, applyFilters, areaTest, gridCells, joinDays, toInstances, type QualityFilter } from './frame'
+import { EMPTY, GEOMETRY_KNOWN, INSIDE, applyFilters, areaTest, gridCells, joinDays, toInstances, type QualityFilter } from './frame'
 import { PLATFORMS, type Platform } from './orbit'
 
 const file = (p: string) => new Uint8Array(readFileSync(new URL(`../../public/record/${p}`, import.meta.url)))
@@ -64,6 +64,21 @@ describe('static record', () => {
     const sum = cells.reduce((s, x) => s + x.by.reduce((p, q) => p + q, 0), 0)
     expect(sum).toBe(Object.values(c.inside).reduce((p, q) => p + q, 0))
     expect(c.lastDay).toEqual(await totals('kalimantan', '2023-09-15'))
+  })
+
+  it('keeps an empty last day as the last day', async () => {
+    const a = (await day('2023-09-14')).inst, j = joinDays([a, EMPTY])
+    expect(j.last).toBe(1)
+    const c = applyFilters(j, manifest, defaults, null)
+    expect(Object.values(c.inside).some((n) => n > 0)).toBe(true)
+    expect(Object.values(c.lastDay)).toEqual([0, 0, 0, 0, 0])
+  })
+
+  it('adds up the weights of a cell', async () => {
+    const a = (await day('2023-09-15')).inst
+    applyFilters(a, manifest, defaults, { kind: 'group', bit: 0 })
+    const weights = [0, 1, 0.5, 0.25, 0.125], cells = gridCells(a, manifest, 0.25, (p, d) => weights[p] * (d === 0 ? 1 : NaN))
+    for (const c of cells) expect(c.value).toBeCloseTo(c.by.reduce((s, n, p) => s + n * weights[p], 0), 9)
   })
 })
 

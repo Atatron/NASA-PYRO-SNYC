@@ -6,7 +6,7 @@ import 'leaflet/dist/leaflet.css'
 import { getJSON, useApi } from '../api'
 import { EST_RAMP, ERR_RAMP, improvementColor, rampOf, useHarm, type ErrCell, type HErrors, type HLayer, type HMap, type MapCell, type RegionRatioCell, type RegionRatios } from '../harmonization'
 import { useApp } from '../state'
-import { RAMP, addDays, clampDate, fmtDate, fmtNum, rampColor } from '../util'
+import { addDays, clampDate, fmtDate, fmtNum, ramp, rampColor } from '../util'
 import { ErrorNote, Loading, Seg } from './ui'
 
 const ESRI_ATTR = 'Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
@@ -281,7 +281,7 @@ function Legend({ layer, d, e, scales, errMax, errColor, tol, ratio }: { layer: 
     <div className="absolute bottom-2 right-2 z-[500] max-w-[300px] rounded-lg bg-panel/95 px-2 py-1.5 text-[10px] shadow" aria-label="Map legend" data-testid="hmap-legend">
       {layer === 'modis' || layer === 'viirs' ? <>
         <div className="mb-1 font-semibold">{layer === 'modis' ? d?.modis_label : d?.viirs_label} detections per cell (observed)</div>
-        <div className="flex items-center gap-1"><span>1</span>{RAMP.map((c) => <span key={c}>{sw(c)}</span>)}<span>{fmtNum(layer === 'modis' ? scales.modisScale : scales.viirs)}</span></div>
+        <div className="flex items-center gap-1"><span>1</span>{ramp().map((c) => <span key={c}>{sw(c)}</span>)}<span>{fmtNum(layer === 'modis' ? scales.modisScale : scales.viirs)}</span></div>
         <div className="mt-0.5 text-muted">{layer === 'modis' ? 'Same MODIS scale as the calibrated layer.' : 'Own scale: VIIRS counts are not on the MODIS scale.'} Cells are grid summaries, not burned area.</div>
       </> : layer === 'calibrated' && ratio ? <>
         <div className="mb-1 font-semibold">Day-level ratio index per cell: c × VIIRS detections (estimate)</div>

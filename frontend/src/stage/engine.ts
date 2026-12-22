@@ -31,11 +31,13 @@ export interface StageHooks {
   moved?: () => void // the visitor took hold of the camera
   settled?: (p: Pose) => void // the camera came to rest
   minute?: (m: number | null, playing: boolean) => void
-  hover?: (hit: FireHit | null, x: number, y: number) => void
+  hover?: (hit: FireHit | null, x: number, y: number, ground: [number, number] | null) => void
   click?: (hit: FireHit | null, ground: [number, number] | null) => void
   imagery?: (s: ImageryStatus) => void
   lost?: () => void
 }
+/** Sizes and strengths that the opening animates; the instrument keeps these values. */
+export const LOOK = { craftPx: 84, swath: 1, fires: 1, fireSize: 1, stars: 1, lines: 1, places: true, haze: 0.5, bloom: 1, exposure: 1 }
 export interface StageSetup { canvas: HTMLCanvasElement; overlay: HTMLCanvasElement; calm: boolean; small: boolean; hooks: StageHooks }
 
 /** Close view of a spacecraft instead of a view of the ground. Angles in degrees around the spacecraft, distance in its lengths. */
@@ -53,8 +55,7 @@ export class Stage implements ControlHost {
   lens: Lens = { width: 2, height: 2, fov: FOV, offset: [0, 0] }
   readonly calm: boolean
   readonly controls: Controls
-  /** Sizes and strengths that the opening animates; Explore keeps the defaults. */
-  look = { craftPx: 84, swath: 1, fires: 1, fireSize: 1, stars: 1, places: true, haze: 0.5, bloom: 1, exposure: 1 }
+  look = { ...LOOK }
   shot: CraftShot | null = null
 
   private readonly renderer: WebGLRenderer
@@ -138,7 +139,7 @@ export class Stage implements ControlHost {
     put(this.lines.all.object, 20)
     put(this.lines.chosen.object, 21)
     put(this.lines.shape.object, 22)
-    put(this.fires.object, 30)
+    this.fires.layers.forEach((m, i) => put(m, 30 + i))
     put(this.columns.object, 40)
   }
 
@@ -212,6 +213,8 @@ export class Stage implements ControlHost {
   setLayer(layer: 'fires' | 'columns'): void { this.firesOn = layer === 'fires'; this.invalidate() }
   private firesOn = true
   setColumns(cells: ColumnCell[], size: number, max: number, height: number): void { this.columns.set(cells, size, max, height); this.invalidate() }
+  /** Highlights one column, by its place in the list given to `setColumns`; -1 for none. */
+  pickColumn(index: number): void { if (this.columns.uniforms.uPicked.value !== index + 1) { this.columns.uniforms.uPicked.value = index + 1; this.invalidate() } }
   setColourBy(by: 'energy' | 'sensor'): void { this.fires.uniforms.uBySensor.value = by === 'sensor' ? 1 : 0; this.invalidate() }
   setPasses(passes: PassTable, shown: Iterable<Platform>): void { this.passes = passes; this.shown = new Set(shown); this.invalidate() }
   setOutlines(all: Rings, chosen: Rings, shape: Rings): void { this.lines.all.set(all); this.lines.chosen.set(chosen); this.lines.shape.set(shape); this.invalidate() }
@@ -232,6 +235,12 @@ export class Stage implements ControlHost {
   /** Free space for the globe: the target moves to the middle of what the panels leave open. */
   setInsets(insets: { left: number; right: number; top: number; bottom: number }): void { this.insets = insets; this.invalidate() }
 
+  /** Share of the screen that the panels leave free, with a margin: for `distanceToFit`. */
+  freeShare(): [number, number] {
+    const { left, right, top, bottom } = this.insets
+    return [Math.max(0.3, 1 - (left + right) / this.lens.width) * 0.92, Math.max(0.3, 1 - (top + bottom) / this.lens.height) * 0.92]
+  }
+
   flyTo(to: Partial<Pose>, ms?: number, done?: () => void): void {
     this.controls.halt()
     const target = clampPose({ ...this.pose, bearing: 0, pitch: 0, ...to }), f = flight(this.pose, target)
@@ -250,7 +259,7 @@ export class Stage implements ControlHost {
   }
   hover(x: number, y: number | null): void {
     this.pointer = y === null ? null : { x, y }
-    if (y === null) this.hooks.hover?.(null, 0, 0)
+    if (y === null) this.hooks.hover?.(null, 0, 0, null)
     this.invalidate()
   }
   private pick(x: number, y: number): FireHit | null {
@@ -289,7 +298,7 @@ export class Stage implements ControlHost {
     const view = this.view(), loading = this.pictures.update(view, [this.pose.lon, this.pose.lat], this.dpr * this.quality, now, dt)
     this.draw(view)
     this.hooks.imagery?.(this.pictures.status)
-    if (this.pointer && !travelling) { const { x, y } = this.pointer; this.pointer = null; this.hooks.hover?.(this.pick(x, y), x, y) }
+    if (this.pointer && !travelling) { const { x, y } = this.pointer; this.pointer = null; this.hooks.hover?.(this.pick(x, y), x, y, groundAt(view, x, y)) }
     if (travelling) this.resting = false
     else if (!this.resting) { this.resting = true; this.hooks.settled?.(this.pose) }
     this.adapt(gap, busy)
@@ -408,14 +417,17 @@ export class Stage implements ControlHost {
 
   private drawFires(k: number) {
     const f = this.fires.uniforms, zoom = clamp(0.75 + 0.35 / Math.sqrt(Math.max(0.05, this.pose.dist)), 0.9, 2)
-    this.fires.object.visible = this.firesOn && !!this.data && this.data.d.n > 0 && this.look.fires > 0
+    this.fires.show(this.firesOn && !!this.data && this.data.d.n > 0 && this.look.fires > 0)
     this.columns.object.visible = !this.firesOn
     f.uNow.value = this.minute === null ? 1e6 : this.minute * 30
     f.uFresh.value = this.minute === null ? 0 : 1
-    f.uSize.value = k * zoom * this.look.fireSize
+    f.uSize.value = k * zoom * this.look.fireSize * clamp(this.lens.width / 900, 0.62, 1)
     f.uGain.value = this.look.fires * (0.8 + 0.5 * this.shade.bright)
+    for (const l of [this.lines.all, this.lines.chosen, this.lines.shape]) l.object.visible = this.look.lines > 0.01
+    this.lines.chosen.uniforms.uColor.value.w = 0.7 * this.look.lines
+    this.lines.shape.uniforms.uColor.value.w = 0.95 * this.look.lines
     for (const l of [this.lines.all, this.lines.chosen, this.lines.shape]) l.uniforms.uWidth.value = Math.max(1, (l === this.lines.all ? 0.9 : l === this.lines.chosen ? 1.15 : 1.7) * k)
-    this.lines.all.uniforms.uColor.value.w = 0.24 * clamp((this.pose.dist - 0.05) / 0.15, 0, 1) * clamp(2.4 - this.pose.dist, 0.4, 1)
+    this.lines.all.uniforms.uColor.value.w = 0.24 * this.look.lines * clamp((this.pose.dist - 0.05) / 0.15, 0, 1) * clamp(2.4 - this.pose.dist, 0.4, 1)
   }
 
   private drawCraft(v: View, sun: Vec3): CraftTag[] {
@@ -450,6 +462,7 @@ export class Stage implements ControlHost {
     this.earth.dispose()
     this.post.dispose()
     this.renderer.dispose()
+    this.renderer.forceContextLoss() // browsers allow only a few live contexts per page
   }
 }
 

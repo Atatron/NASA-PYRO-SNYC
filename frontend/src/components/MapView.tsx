@@ -7,7 +7,7 @@ import { getJSON, postJSON, useApi, type Frame, type FrameCell, type Imagery, ty
 import { useDisplayQS, useFusionFrame } from '../hooks'
 import { GRID_CHOICES, circleId, circleKm, frameWindow, gridForZoom, useApp } from '../state'
 import { FUSION_STATUS_TEXT, PLATFORM_SHORT, fusionStatusClass } from '../fusion'
-import { PLATFORM_LABEL, RAMP, SERIES_COLOR, SERIES_SHORT, cls, fmtDate, fmtNum, rampColor } from '../util'
+import { PLATFORM_LABEL, ramp, SERIES_COLOR, SERIES_SHORT, cls, fmtDate, fmtNum, rampColor } from '../util'
 import { Icon } from './ui'
 
 // Keyless static basemaps (Esri Canvas). CARTO's tiles now show an "API KEY REQUIRED" watermark without a key.
@@ -455,7 +455,7 @@ export default function MapView({ frame, onUploadRequest }: { frame: { data: Fra
         {s.mapLayer === 'cells' ? (
           <>
             <div className="mb-1 font-semibold">{cellSeries === 'UNION' ? `Selected sensors detecting each ${dGrid}° cell` : `${SERIES_SHORT[cellSeries] ?? cellSeries} detections per ${dGrid}° cell in window`}</div>
-            <div className="flex items-center gap-1"><span>1</span>{RAMP.map((c) => <span key={c} className="inline-block h-2.5 w-4" style={{ background: c }} />)}<span>{fmtNum(maxN)}</span></div>
+            <div className="flex items-center gap-1"><span>1</span>{ramp().map((c) => <span key={c} className="inline-block h-2.5 w-4" style={{ background: c }} />)}<span>{fmtNum(maxN)}</span></div>
             {!isUnion && cellSeries !== 'UNION' && <div className="mt-0.5 flex items-center gap-1 text-muted"><span className="inline-block h-2.5 w-4 border border-zinc-500 bg-zinc-400/20" />Detected only by other selected sensor(s)</div>}
             <div className="mt-0.5 text-muted">Original observations. Cells are grid summaries, not burned-area polygons.</div>
             {current?.truncated && <div className="text-amber-700">Showing {current.cells.length} of {current.cells_total} cells (truncated)</div>}
@@ -470,7 +470,7 @@ export default function MapView({ frame, onUploadRequest }: { frame: { data: Fra
         ) : (
           <div data-testid="harm-legend">
             <div className="mb-1 font-semibold">Experimental Harmonized Activity Index</div>
-            <div className="flex items-center gap-1"><span>&gt;0</span>{RAMP.map((c) => <span key={c} className="inline-block h-2.5 w-4" style={{ background: c }} />)}<span>{fz ? fmtNum(maxH, 1) : '…'}</span></div>
+            <div className="flex items-center gap-1"><span>&gt;0</span>{ramp().map((c) => <span key={c} className="inline-block h-2.5 w-4" style={{ background: c }} />)}<span>{fz ? fmtNum(maxH, 1) : '…'}</span></div>
             <div className="mt-0.5">MODIS-Aqua-equivalent detections per {dGrid}° cell, summed over the window</div>
             {fz && <>
               <div className="mt-0.5">Sensors: {fz.contributors.map((p) => PLATFORM_SHORT[p] ?? p).join(', ') || 'none known'} · reference MODIS Aqua · {fz.days_known} of {fz.days} day(s) with known data</div>

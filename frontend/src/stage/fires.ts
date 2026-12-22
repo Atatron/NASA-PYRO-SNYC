@@ -66,14 +66,15 @@ precision highp float;
 in vec2 vAt;
 in vec4 vColor;
 flat in float vSquare;
+uniform float uPass; // 0: covers the ground below the points, 1: adds their light
 layout(location = 0) out vec4 outColor;
 void main() {
-  float r = length(vAt), dot_ = smoothstep(1.0, 0.45, r);
+  float r = length(vAt), rim = smoothstep(1.0, 0.7, r), glow = exp(-2.6 * r * r) * rim;
+  if (uPass < 0.5) { outColor = vec4(0.0, 0.0, 0.0, vColor.a * rim * (1.0 - vSquare)); return; }
   vec2 q = abs(vAt);
   float edge = max(q.x, q.y), box = smoothstep(1.0, 0.95, edge) * mix(0.6, 1.0, smoothstep(0.78, 0.86, edge));
-  float a = mix(dot_, box, vSquare);
-  if (a <= 0.004) discard;
-  outColor = vColor * a;
+  // a point hides a quarter of the light below it: dense areas level off at four times one fire instead of burning out to white
+  outColor = vec4(vColor.rgb * mix(glow, box, vSquare), vColor.a * mix(0.27 * glow, box, vSquare));
 }`
 
 export type SensorColours = [number, number, number][]
@@ -83,17 +84,21 @@ export function createFires(camera: CameraUniforms) {
     uGrid: { value: new Vector4() }, uNow: { value: 0 }, uFresh: { value: 0 }, uSize: { value: 1 }, uGain: { value: 1 }, uOutside: { value: 0.25 }, uBySensor: { value: 0 }, uLastDay: { value: 0 }, uNight: { value: 0 },
     uSensor: { value: Array.from({ length: 5 }, () => new Vector3(1, 1, 1)) },
   }
-  const material = layerMaterial(camera, { vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms, emits: true })
-  const mesh = new Mesh(new InstancedBufferGeometry(), material)
-  mesh.frustumCulled = false
-  mesh.visible = false
+  // Light from many fires adds up, whatever order they are drawn in. The pass before it only darkens the ground, so that fires stay orange over white clouds.
+  const layers = [0, 1].map((pass) => {
+    const m = new Mesh(new InstancedBufferGeometry(), layerMaterial(camera, { vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...uniforms, uPass: { value: pass } }, emits: true }))
+    m.frustumCulled = false
+    m.visible = false
+    return m
+  })
   let foot: InstancedBufferAttribute | null = null
   return {
-    object: mesh,
+    layers,
+    show(on: boolean) { for (const m of layers) m.visible = on },
     uniforms,
     set(d: Instances | null, grid: Pick<Manifest, 'box' | 'steps_per_degree'>) {
-      mesh.geometry.dispose()
-      mesh.visible = !!d && d.n > 0
+      layers[0].geometry.dispose()
+      for (const m of layers) m.visible = !!d && d.n > 0
       foot = null
       if (!d || !d.n) return
       const g = new InstancedBufferGeometry()
@@ -105,14 +110,12 @@ export function createFires(camera: CameraUniforms) {
       g.setAttribute('aFoot', foot)
       g.instanceCount = d.n
       g.boundingSphere = EVERYWHERE
-      mesh.geometry = g
+      for (const m of layers) m.geometry = g
       uniforms.uGrid.value.set(grid.box[0], grid.box[1], grid.steps_per_degree[0], grid.steps_per_degree[1])
-      let last = 0
-      for (let k = 3; k < d.n * 4; k += 4) last = Math.max(last, d.obs[k])
-      uniforms.uLastDay.value = last
+      uniforms.uLastDay.value = d.last
     },
     /** After the visibility bytes changed in place. */
     refresh() { if (foot) foot.needsUpdate = true },
-    dispose() { mesh.geometry.dispose(); material.dispose() },
+    dispose() { layers[0].geometry.dispose(); for (const m of layers) m.material.dispose() },
   }
 }

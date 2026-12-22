@@ -168,6 +168,7 @@ export class Controls {
     return busy
   }
 
+  cursor(shape: string) { if (this.el.style.cursor !== shape) this.el.style.cursor = shape }
   halt() { this.zoom.left = 0; this.speed = { lon: 0, lat: 0, t: 0 } }
   dispose() { this.stop.abort() }
 }

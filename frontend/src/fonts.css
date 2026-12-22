@@ -1,0 +1,7 @@
+/* Archivo (Omnibus-Type) for headlines; B612 and B612 Mono (Airbus, ENAC, Intactile) for everything that is read or
+   compared, because the family was drawn for cockpit screens. All under the SIL Open Font License, served by this site. */
+@font-face { font-family: "Archivo"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-style: normal; font-display: swap; font-weight: 400; src: url("@fontsource/b612/files/b612-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-style: normal; font-display: swap; font-weight: 700; src: url("@fontsource/b612/files/b612-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612 Mono"; font-style: normal; font-display: swap; font-weight: 400; src: url("@fontsource/b612-mono/files/b612-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "B612 Mono"; font-style: normal; font-display: swap; font-weight: 700; src: url("@fontsource/b612-mono/files/b612-mono-latin-700-normal.woff2") format("woff2"); }
