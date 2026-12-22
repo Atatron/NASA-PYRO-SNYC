@@ -18,7 +18,7 @@ export function Legend() {
         <div className="mb-1 text-xs text-muted">{c ? `${c.name} per ${c.size}° cell` : 'Counting cells'}</div>
         <div className="h-2" style={{ background: HEAT_GRADIENT }} />
         <div className="num mt-1 flex justify-between text-xs"><span>0</span><span>{c ? fmtNum(c.max / 4, c.max < 40 ? 1 : 0) : ''}</span><span>{c ? fmtNum(c.max, c.max < 40 ? 1 : 0) : ''}</span></div>
-        {mapLayer === 'harmonized' && <p className="mt-1.5 text-xs leading-snug text-muted" data-testid="harm-status">Cells share the area's daily coefficients; single cells are not validated.</p>}
+        {mapLayer === 'harmonized' && <p className="mt-1.5 text-xs leading-snug text-muted" data-testid="harm-status">Cells share the area’s daily coefficients; single cells are not validated.</p>}
       </div>
     )
   }

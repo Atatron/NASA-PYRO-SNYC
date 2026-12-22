@@ -63,7 +63,7 @@ export function Title({ watch, still, setStill, calm }: { watch: (() => void) | 
     <section data-testid="story-title" className="relative" style={{ minHeight: '115lvh' }}>
       <div aria-hidden className="absolute inset-x-0 top-0 hidden h-svh bg-gradient-to-l from-[rgba(5,7,10,.88)] via-[rgba(5,7,10,.66)] via-45% to-transparent to-80% beside:max-lg:block" />
       <div className="relative flex min-h-svh flex-col justify-between gap-6 px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-[4.75rem] md:px-8 md:pb-10 beside:px-12 beside:pt-[6.25rem] short:pt-16">
-        <h1 className="display max-w-[14ch] text-[clamp(2.35rem,5.1vw,5rem)] md:max-w-[20ch]">Indonesia's fires, as five satellites saw them</h1>
+        <h1 className="display max-w-[14ch] text-[clamp(2.35rem,5.1vw,5rem)] md:max-w-[20ch]">Indonesia’s fires, as five satellites saw them</h1>
         <div className="words over max-w-[25rem] beside:self-end">
           <p className="text-[15px] leading-relaxed text-ink/95 beside:text-[17px]">PyroSync puts 26 years of NASA fire detections on one globe and one scale, so a day in 2002 can be compared with a day in 2026.</p>
           <div className="mt-5 flex flex-wrap gap-2.5">

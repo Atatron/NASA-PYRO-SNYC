@@ -30,7 +30,7 @@ export function failure(r: FusionReport): string {
   if (failed.has('roll_years') && all > 0) return `Aqua saw fire in only ${all} of ${v.rolling_origin!.years.length} tested years`
   if (failed.has('roll_share') && all > 0) return `${close > 0 ? 'only ' : ''}${closeTo(close, all, 'year')}`
   const total = estimate(v)?.ratio
-  if (failed.has('level') && total != null) return `the others ${against(total).replace('its count', "Aqua's count").replace('it did', 'Aqua did')}`
+  if (failed.has('level') && total != null) return `the others ${against(total).replace('its count', 'Aqua’s count').replace('it did', 'Aqua did')}`
   const high = v.activity?.high.fusion_leave_reference_out
   if (failed.has('high_activity')) return !high || high.ratio === null || high.n < 10 ? 'too few days with many fires to tell' : `on its worst fire days the estimate is ${times(high.ratio)} what Aqua saw`
   const worst = (v.rolling_origin?.years ?? []).filter((y) => y.ratio).sort((a, b) => Math.abs(Math.log(b.ratio!)) - Math.abs(Math.log(a.ratio!)))[0]

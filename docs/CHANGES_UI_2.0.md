@@ -29,8 +29,8 @@ Headlines state the finding for the chosen area and day and change with them. Ev
   detections. Now a frozen download costs the page about three seconds.
 * When a file of the page does not arrive, for example in the seconds in which a new version goes live, the page opens itself again. A page
   that still fails says so, and the others keep working.
-* On 23 December 2026 the online copy answered all 43 kinds of question that the pages ask. The slowest chart took 14 s with four
-  questions at once, and the ZIP with all single records of 2015 took 25 s.
+* On 23 December 2026 the online copy answered all 41 questions of a check that covers the charts, tables and downloads, 29 of them
+  within 10 s with four questions at once. The ZIP with all single records of 2015 (15 MB) took 33 s.
 
 ## Corrections
 

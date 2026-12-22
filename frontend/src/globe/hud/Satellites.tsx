@@ -59,7 +59,7 @@ export function Harmonized() {
     <div className="border-t border-white/15 pt-2.5" data-testid="harmonized">
       <div className="flex items-baseline gap-2">
         <span aria-hidden className="h-3.5 w-3.5 shrink-0 self-center bg-white" />
-        <span className="text-[13px]">Harmonized<Info>Each satellite's count is multiplied by a coefficient that puts it on the scale of MODIS on Aqua, then the satellites with data that day are averaged. It makes years comparable; it does not find fires that no satellite saw. Terra has no eligible fit to Aqua and is not used.</Info></span>
+        <span className="text-[13px]">Harmonized<Info>Each satellite’s count is multiplied by a coefficient that puts it on the scale of MODIS on Aqua, then the satellites with data that day are averaged. It makes years comparable; it does not find fires that no satellite saw. Terra has no eligible fit to Aqua and is not used.</Info></span>
         <span className="num ml-auto text-[19px] font-bold leading-none" data-testid="harmonized-value">{h.loading ? <span className="spinner inline-block" /> : h.value === null ? 'none' : fmtNum(h.value, h.value < 100 ? 1 : 0)}</span>
       </div>
       <p className="mt-1.5 text-xs leading-snug text-muted">{h.error ? `No value: ${closed(h.error)}` : <>On the scale of MODIS on Aqua{reach}. {h.loading && <LateNote />}{st && <span className={st.good ? 'text-ink' : 'text-[#f5cf8b]'}>{st.text}.</span>} {h.source && !h.source.startsWith('this area') && <>Coefficients: {h.source}.</>}</>}</p>

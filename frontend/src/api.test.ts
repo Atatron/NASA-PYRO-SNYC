@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getJSON, reasonOf } from './api'
+import { answerTo, getJSON, reasonOf, remember } from './api'
 
 const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers })
 let answers: Response[] = []
@@ -37,5 +37,19 @@ describe('a question to a busy server', () => {
     await expect(getJSON('/api/f')).rejects.toThrow('no such area')
     await expect(getJSON('/api/g')).rejects.toThrow(reasonOf(0))
     expect(asked).toHaveBeenCalledTimes(6)
+  })
+})
+
+describe('answerTo', () => {
+  const old = { data: { total: 2106 }, loading: false, error: null, url: '/api/now?platforms=N20' }
+  it('never hands out the answer to the question before', () => {
+    expect(answerTo(old, old.url)).toBe(old)
+    expect(answerTo(old, '/api/now?platforms=SNPP')).toEqual({ data: null, loading: true, error: null, url: '/api/now?platforms=SNPP' })
+    expect(answerTo({ ...old, data: null, error: 'no answer' }, '/api/now?platforms=SNPP').error).toBeNull()
+    expect(answerTo(old, null)).toEqual({ data: null, loading: false, error: null, url: null })
+  })
+  it('has an answer that came before at once', () => {
+    remember('/api/now?platforms=Aqua', { total: 7 })
+    expect(answerTo(old, '/api/now?platforms=Aqua')).toEqual({ data: { total: 7 }, loading: false, error: null, url: '/api/now?platforms=Aqua' })
   })
 })
