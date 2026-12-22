@@ -1,6 +1,7 @@
 // The page on paper and as files.
 import { useState } from 'react'
 import { Sheet } from '../atlas/Sheet'
+import { FileLink } from '../components/FileLink'
 import { useRegions } from '../hooks'
 import { insQS } from '../insights'
 import type { Critical } from '../record/rules'
@@ -19,7 +20,7 @@ export function TakeAway({ season, crit, share }: { season: SeasonOf; crit: Crit
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-primary" onClick={() => setLang('en')}>Briefing in English</button>
         <button type="button" className="btn" onClick={() => setLang('id')} lang="id">Ringkasan dalam bahasa Indonesia</button>
-        <a className="btn" href={`/api/export/insights.zip?${qs}`}>Tables and method (ZIP)</a>
+        <FileLink className="btn" href={`/api/export/insights.zip?${qs}`}>Tables and method (ZIP)</FileLink>
       </div>
       {lang && <Briefing season={season} crit={crit} share={share} area={area} lang={lang} onClose={() => setLang(null)} />}
     </Sheet>

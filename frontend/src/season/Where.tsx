@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { CellMap, Steps, cellCentre, cellKey } from '../atlas/CellMap'
 import { Answer, Sheet } from '../atlas/Sheet'
 import { count, detections, nounOf, span } from '../atlas/words'
+import { FileLink } from '../components/FileLink'
 import { Seg } from '../components/ui'
 import { visitPlace } from '../globe/actions'
 import { cellWindow, insQS, squareOf, type CellAnomaly, type InsSeries, type Recurrence } from '../insights'
@@ -32,7 +33,7 @@ export function Where({ asOf, series }: { asOf: string; series: InsSeries }) {
       notes={<>{series === 'FUSED' && <p>The map of the harmonized series uses MODIS on Aqua, its reference sensor, so that satellites with different pixels are never mixed inside one cell.</p>}
         <p>Coming back: in how many complete years a cell had at least one detection. Unusual now: the detections of the cell in the chosen days against the same days in earlier years, on a logarithmic scale by median and median deviation. A cell that never burned needs several detections before it counts as unusual.</p>
         <p>A cell is a grid square, not the exact place of a fire. Steady industrial heat can remain among the vegetation fires.</p>
-        <p>The 200 places where fire comes back most often: <a className="link text-ink" href={exports('csv')}>CSV</a>, <a className="link text-ink" href={exports('geojson')}>GeoJSON</a>, <a className="link text-ink" href={exports('kml')}>KML</a>.</p></>}>
+        <p>The 200 places where fire comes back most often: <FileLink className="link text-ink" href={exports('csv')}>CSV</FileLink>, <FileLink className="link text-ink" href={exports('geojson')}>GeoJSON</FileLink>, <FileLink className="link text-ink" href={exports('kml')}>KML</FileLink>.</p></>}>
       <Answer<Recurrence | CellAnomaly> q={q} height={420} what="The map">{(d) => d.available
         ? mode === 'again' ? <Again d={d as Recurrence} pick={pick?.key ?? null} onPick={(key, name) => setPick({ key, name })} /> : <Now d={d as CellAnomaly} pick={pick?.key ?? null} onPick={(key, name) => setPick({ key, name })} />
         : <p className="text-sm text-muted">{d.reason}</p>}</Answer>

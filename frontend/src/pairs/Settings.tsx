@@ -1,4 +1,5 @@
 // The settings of a comparison, written as the sentence they mean.
+import { FileLink } from '../components/FileLink'
 import { Loading } from '../components/ui'
 import { PickWord } from '../components/PickWord'
 import { usePairSettings, type PairState } from '../harmonization'
@@ -31,7 +32,7 @@ export function Settings({ p, area }: { p: PairAnswer; area: string }) {
         {!p.days ? <span>These two have no days in common in this range.</span>
           : p.running ? <Loading label="The server compares every detection of both satellites" />
             : ask ? <><button type="button" className="btn btn-primary" data-testid="pair-run" onClick={p.start}>Run this comparison</button><span className="max-w-[60ch]">{area}, {fmtDate(p.days[0])} to {fmtDate(p.days[1])}. {p.data ? 'The result below belongs to other settings.' : 'It takes up to a minute.'}</span></>
-              : <><span>{area}, {fmtDate(p.days[0])} to {fmtDate(p.days[1])}</span>{p.query && <a className="link text-ink" data-testid="pair-zip" href={`/api/export/harmonization.zip?${p.query}`}>Report and pairs (ZIP)</a>}</>}
+              : <><span>{area}, {fmtDate(p.days[0])} to {fmtDate(p.days[1])}</span>{p.query && <FileLink className="link text-ink" data-testid="pair-zip" href={`/api/export/harmonization.zip?${p.query}`}>Report and pairs (ZIP)</FileLink>}</>}
       </div>
     </div>
   )

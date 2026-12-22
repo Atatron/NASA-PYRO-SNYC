@@ -132,6 +132,17 @@ async function patiently(ask: () => Promise<Response>): Promise<Response> {
 let sendAreaAgain: ((url: string) => Promise<boolean>) | null = null
 /** `f` hands a drawn area to a server that does not know it (another instance, or one that slept); true: ask again. */
 export function onUnknownArea(f: (url: string) => Promise<boolean>): void { sendAreaAgain = f }
+const unknownArea = async (r: Response) => r.status === 422 && ((await r.clone().json().catch(() => null)) as { kind?: string } | null)?.kind === 'aoi'
+/** Asks, and sends a forgotten area along. Every copy of the server keeps its own list, so with each try the area goes out once more. */
+async function askWithArea(url: string, ask: () => Promise<Response>): Promise<Response> {
+  let r = await ask()
+  for (let n = 1; n <= 3 && url.includes('aoi=custom') && await unknownArea(r); n++) {
+    const sent = await Promise.all(Array.from({ length: n }, () => sendAreaAgain?.(url).catch(() => false)))
+    if (!sent.some(Boolean)) break
+    r = await ask()
+  }
+  return r
+}
 
 export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = false): Promise<T> {
   if (cache.has(url)) return cache.get(url) as T
@@ -142,9 +153,8 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
       const stored = await fromStore<T>(url)
       if (stored !== undefined) return stored
       const ask = () => patiently(() => fetch(url).catch(() => { throw new ApiError(0, reasonOf(0)) }))
-      let r = await ask()
+      const r = await askWithArea(url, ask)
       if (r.status < 500) awake = true
-      if (r.status === 422 && url.includes('aoi=custom') && (await sendAreaAgain?.(url).catch(() => false))) r = await ask()
       const text = await textOf(r).catch(async (e) => { if (e instanceof ApiError) throw e; return textOf(await ask()) }) // it broke off on the way
         .catch((e) => { throw e instanceof ApiError ? e : new ApiError(0, reasonOf(0)) })
       toStore(url, text)
@@ -159,6 +169,16 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
     signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))
     p!.then(res, rej)
   })
+}
+
+/** A file for the visitor, fetched by the page. For files about a drawn area: a plain link could not send the area along. */
+export async function getFile(url: string): Promise<{ data: Blob; name: string }> {
+  begin()
+  try {
+    const r = await askWithArea(url, () => patiently(() => fetch(url)))
+    if (!r.ok) throw new ApiError(r.status, await detailOf(r))
+    return { data: await r.blob(), name: /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? 'pyrosync' }
+  } finally { finish() }
 }
 
 async function textOf(r: Response): Promise<string> {

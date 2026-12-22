@@ -1,5 +1,6 @@
 // Areas that the visitor drew or opened from a file. An online server forgets them when it goes to sleep, so the browser keeps them too.
-import { onUnknownArea, postJSON } from '../api'
+import { getFile, onUnknownArea, postJSON } from '../api'
+import { downloadBlob, saveFrom } from '../util'
 
 type Feature = GeoJSON.Feature
 interface Kept { id: string; feature: Feature }
@@ -33,11 +34,20 @@ export async function openAreaFile(file: File): Promise<string> {
   return saveArea(geojson, nameIn(geojson) ?? file.name.replace(/\.[^.]+$/, ''))
 }
 
+const areaIn = (url: string) => new URL(url, 'http://localhost').searchParams.get('aoi') ?? ''
+
 /** Called when a request names an area that the server does not know: sends the area again, true if it was kept here. */
 export async function sendAgain(url: string): Promise<boolean> {
-  const id = new URL(url, 'http://localhost').searchParams.get('aoi') ?? '', feature = id.startsWith('custom:') ? keptArea(id) : null
+  const id = areaIn(url), feature = keptArea(id)
   if (!feature) return false
   const name = typeof feature.properties?.name === 'string' ? feature.properties.name : 'Drawn area'
   return (await postJSON<Kept>('/api/aoi', { geojson: feature, name })).id === id
 }
 onUnknownArea(sendAgain)
+
+/** Saves a file about an area that this browser keeps. False: `url` names no such area, and the link can do its work alone. */
+export function fileOfOwnArea(url: string): boolean {
+  if (!keptArea(areaIn(url))) return false
+  getFile(url).then((f) => { downloadBlob(f.data, f.name, f.data.type) }, () => { saveFrom(url) }) // refused: the browser says so in its list of downloads
+  return true
+}
