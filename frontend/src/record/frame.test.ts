@@ -12,7 +12,7 @@ const defaults: QualityFilter = { platforms: [...PLATFORMS], modisMinConf: 30, v
 async function day(date: string, withPasses = true) {
   const f = file(`months/${date.slice(0, 7)}.bin`), d = readMonthIndex(f).days[Number(date.slice(8)) - 1]
   const cols = decodeDay(await gunzip(f.slice(d.from, d.to)), d.n, manifest.columns)
-  const table = decodePasses(await gunzip(file('passes.bin')), PLATFORMS)
+  const table = decodePasses(await gunzip(file(`passes/${date.slice(0, 4)}.bin`)), PLATFORMS)
   const n = Math.round((Date.parse(date) - Date.UTC(table.epoch, 0, 1)) / 86400000)
   const passes = Object.fromEntries(PLATFORMS.map((p) => [p, withPasses ? passesOn(table, p, n) : []]))
   return { cols, passes, inst: toInstances(cols, manifest, passes) }

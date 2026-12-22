@@ -118,7 +118,7 @@ function useOverpasses(stage: Surface | null, date: string, platforms: string[])
     if (!stage) return
     let stale = false
     stage.setDay(date)
-    loadPasses().then((table) => {
+    loadPasses(date.slice(0, 4)).then((table) => {
       if (stale) return
       const day = Math.round((parseISO(date) - Date.UTC(table.epoch, 0, 1)) / 86400000)
       const passes = Object.fromEntries(PLATFORMS.map((p) => [p, passesOn(table, p, day)])) as ReturnType<typeof useGlobe.getState>['passes']

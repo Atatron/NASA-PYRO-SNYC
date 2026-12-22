@@ -355,8 +355,8 @@ FOLDERS = ("months", "daily", "tests", "answers", "history", "counts")
 def _fingerprint(out: Path) -> str:
     """Short hash over all pack files. The client adds it to every URL, so the files can be cached for good."""
     h = hashlib.sha256()
-    single = [out / n for n in ("pulse.bin", "regions.json", "climate.json", "passes.bin")]
-    for path in sorted([*(p for d in FOLDERS for p in out.glob(f"{d}/*.bin")), *(p for p in single if p.exists())]):
+    single = [out / n for n in ("pulse.bin", "regions.json", "climate.json")]
+    for path in sorted([*(p for d in (*FOLDERS, "passes") for p in out.glob(f"{d}/*.bin")), *(p for p in single if p.exists())]):
         h.update(path.name.encode())
         h.update(path.read_bytes())
     return h.hexdigest()[:12]

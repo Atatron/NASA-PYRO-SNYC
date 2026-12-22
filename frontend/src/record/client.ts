@@ -37,7 +37,6 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 }
 
 export const loadManifest = once(() => json<Manifest>('manifest.json'))
-export const loadPasses = once(async (): Promise<PassTable> => decodePasses(await packed('passes.bin'), PLATFORMS))
 export const loadPulse = once(async (): Promise<Pulse> => { const m = await loadManifest(); return decodePulse(await packed('pulse.bin'), m.pulse) })
 export const loadOutlines = once(async (): Promise<Outline[]> => {
   const pack = await json<{ per_degree: number; regions: Outline[] }>('regions.json', (await loadManifest()).build)
@@ -48,7 +47,7 @@ export const loadBorders = once(async () => sharedBorders((await loadOutlines())
 
 export const loadClimate = once(async () => json<ClimateTable>('climate.json', (await loadManifest()).build))
 
-/** `once` for every area. */
+/** `once` for every area, or for every year. */
 function perArea<T>(load: (region: string) => Promise<T>): (region: string) => Promise<T> {
   const kept = new Map<string, () => Promise<T>>()
   return (region) => {
@@ -57,6 +56,8 @@ function perArea<T>(load: (region: string) => Promise<T>): (region: string) => P
   }
 }
 
+/** The overpasses of one year; each file also holds the day before and the day after. */
+export const loadPasses = perArea(async (year): Promise<PassTable> => decodePasses(await packed(`passes/${year}.bin`), PLATFORMS))
 export const loadDaily = perArea(async (region): Promise<DailyTotals> => { const m = await loadManifest(); return decodeDaily(await packed(`daily/${region}.bin`), m.platforms) })
 
 // ---- finished tests of the harmonized scale and answers for the pages, in the words of the server
@@ -127,7 +128,7 @@ async function dayFromApi(date: string, revision: number): Promise<Instances> {
     rows.push(...page.records)
     if (rows.length >= page.total || page.records.length === 0) break
   }
-  const table = await loadPasses().catch(() => null)
+  const table = await loadPasses(date.slice(0, 4)).catch(() => null)
   const { passesOn } = await import('./format')
   const day = table ? Math.round((Date.parse(date) - Date.UTC(table.epoch, 0, 1)) / 86400000) : 0
   return toInstances(columnsFromRows(rows), GRID, table ? Object.fromEntries(PLATFORMS.map((p) => [p, passesOn(table, p, day)])) : {})

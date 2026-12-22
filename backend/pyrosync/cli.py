@@ -7,7 +7,7 @@
     python -m pyrosync.cli harmonize --start 2012-01-20 --end 2026-11-10 [--aoi region:kalimantan] [--viirs VIIRS_SNPP] --out DIR
     python -m pyrosync.cli harmonize-audit --out DIR [--runs A,B,C,D,E]
     python -m pyrosync.cli packs --out ../frontend/public/record
-    python -m pyrosync.cli passes --granules DIR --out ../frontend/public/record/passes.bin
+    python -m pyrosync.cli passes --granules DIR --out ../frontend/public/record/passes
 """
 from __future__ import annotations
 

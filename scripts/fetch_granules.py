@@ -2,7 +2,7 @@
 """Download the footprint and time of every NASA active-fire granule over the equator near Indonesia (added in 2.0).
 
     python scripts/fetch_granules.py --out granules --end 2026-11-16
-    python -m pyrosync.cli passes --granules granules --out frontend/public/record/passes.bin
+    python -m pyrosync.cli passes --granules granules --out frontend/public/record/passes
 
 Source: NASA's Common Metadata Repository (public, no key). Only metadata is read, no imagery. About 270,000 granules, ten
 minutes. Writes one .npy per satellite with rows [start, end, day/night flag, lat1, lon1 .. lat4, lon4], times in seconds
