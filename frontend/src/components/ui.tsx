@@ -1,6 +1,7 @@
-import { Suspense, lazy, useId, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useId, useState, type ReactNode } from 'react'
 import type { EChartsCoreOption } from 'echarts/core'
-import { cls } from '../util'
+import { serverAwake, useLoadProgress } from '../api'
+import { closed, cls } from '../util'
 
 const EChartImpl = lazy(() => import('./EChartImpl'))
 export function EChart(props: {
@@ -56,12 +57,40 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   )
 }
 
+/** What a printed page says where the screen still waits. */
+export const NotOnPaper = () => <p className="hidden text-[13px] text-muted print:block">Not loaded yet when this page was printed. Scroll through the page once, then print it again.</p>
+
 export function Loading({ label = 'Loading' }: { label?: string }) {
-  return <div className="flex items-center gap-2 text-[13px] text-muted" role="status"><span className="spinner" aria-hidden />{label}</div>
+  const waking = useWaking()
+  return (
+    <div className="flex items-start gap-2 text-[13px] leading-relaxed text-muted" role="status">
+      <NotOnPaper />
+      <span className="spinner mt-1 shrink-0 print:hidden" aria-hidden /><span className="print:hidden">{label}{waking && <span className="block max-w-[60ch]">The analysis server sleeps between visits and needs up to half a minute to wake. After that it answers within seconds.</span>}</span>
+    </div>
+  )
 }
 
-export function ErrorNote({ msg }: { msg: string }) {
-  return <div role="alert" className="note-warn max-w-[76ch] px-3 py-2 text-[13px] leading-relaxed">{msg}</div>
+/** True once the caller has been on screen for `ms`, so that a short wait passes without a flicker of text. */
+function useLate(ms: number): boolean {
+  const [late, setLate] = useState(false)
+  useEffect(() => { const t = window.setTimeout(() => setLate(true), ms); return () => window.clearTimeout(t) }, [ms])
+  return late
+}
+
+/** True when a question has waited for some seconds and the server has not said anything yet in this visit. */
+function useWaking(): boolean {
+  const asking = useLoadProgress().total > 0, late = useLate(4000)
+  return asking && late && !serverAwake()
+}
+
+/** `Loading` for the side panels of the globe, where a spinner already turns beside the empty value: words only, and only when the wait lasts. */
+export function LateNote() {
+  const late = useLate(900)
+  return late ? <span role="status">Being worked out for this area.{!serverAwake() && ' The analysis server sleeps between visits and needs up to half a minute to wake.'}</span> : null
+}
+
+export function ErrorNote({ msg, retry }: { msg: string; retry?: () => void }) {
+  return <div role="alert" className="note-warn max-w-[76ch] px-3 py-2 text-[13px] leading-relaxed">{closed(msg)}{retry && <> <button type="button" className="link text-ink" onClick={retry}>Try again</button></>}</div>
 }
 
 export function Warnings({ items }: { items?: string[] }) {

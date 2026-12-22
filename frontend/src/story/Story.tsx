@@ -1,12 +1,13 @@
 // The opening: nine chapters over the live globe. The page scrolls normally; the stage follows (see useDirector).
 import { useEffect, useRef, useState } from 'react'
 import { Flame } from '../components/Header'
+import { PageLink } from '../components/PageLink'
 import { RecordMatrix } from '../components/RecordMatrix'
 import { Seg } from '../components/ui'
 import type { Scene } from '../globe/scene'
 import { longDate } from '../globe/hud/Place'
 import type { Stage } from '../stage/engine'
-import { useApp } from '../state'
+import { atDay, useApp } from '../state'
 import { useView } from '../workspace'
 import { cls, fmtDate, fmtNum } from '../util'
 import { STORY_DATE } from './director'
@@ -15,11 +16,8 @@ import { Chapter, DayTable, Figure, Head, ScaleTable, Small, Text } from './part
 import { useDirector } from './useDirector'
 import { useRunDay } from './useRunDay'
 
-const openGlobe = (date?: string) => {
-  const s = useApp.getState()
-  if (date) s.goTo(date)
-  s.set({ page: 'explore', surface: 'globe', camera: '', minute: null, ...(date ? { aoi: 'region:indonesia', frameMode: 1 as const } : {}) })
-}
+const GLOBE = { page: 'explore', surface: 'globe', camera: '', minute: null } as const
+const onGlobe = (date: string) => ({ ...GLOBE, ...atDay(useApp.getState(), date), aoi: 'region:indonesia', frameMode: 1 as const })
 
 export function Story({ stage, onScene }: { stage: Stage | null; onScene: (s: Scene) => void }) {
   const page = useRef<HTMLElement>(null), [still, setStill] = useState(false), { facts, error } = useFacts()
@@ -66,10 +64,10 @@ export function Title({ watch, still, setStill, calm }: { watch: (() => void) | 
       <div aria-hidden className="absolute inset-x-0 top-0 hidden h-svh bg-gradient-to-l from-[rgba(5,7,10,.88)] via-[rgba(5,7,10,.66)] via-45% to-transparent to-80% beside:max-lg:block" />
       <div className="relative flex min-h-svh flex-col justify-between gap-6 px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-[4.75rem] md:px-8 md:pb-10 beside:px-12 beside:pt-[6.25rem] short:pt-16">
         <h1 className="display max-w-[14ch] text-[clamp(2.35rem,5.1vw,5rem)] md:max-w-[20ch]">Indonesia's fires, as five satellites saw them</h1>
-        <div className="words max-w-[25rem] beside:self-end">
+        <div className="words over max-w-[25rem] beside:self-end">
           <p className="text-[15px] leading-relaxed text-ink/95 beside:text-[17px]">PyroSync puts 26 years of NASA fire detections on one globe and one scale, so a day in 2002 can be compared with a day in 2026.</p>
           <div className="mt-5 flex flex-wrap gap-2.5">
-            <button type="button" className="btn btn-primary h-12 px-4 text-sm sm:px-5 sm:text-[15px]" onClick={() => openGlobe()} data-testid="open-globe">{watch ? 'Open the globe' : 'Open the map'}</button>
+            <PageLink to={GLOBE} className="btn btn-primary h-12 px-4 text-sm sm:px-5 sm:text-[15px]" data-testid="open-globe">{watch ? 'Open the globe' : 'Open the map'}</PageLink>
             {watch && <button type="button" className="btn h-12 bg-[rgba(5,7,10,.5)] px-4 text-sm sm:px-5 sm:text-[15px]" onClick={watch} data-testid="watch-day">Watch 7 October 2026</button>}
           </div>
           <p className="mt-4 text-[13px] leading-relaxed text-ink/75">Seen from above Sumatra at sunrise, 21:07 UTC on 7 October 2026. Orange points are fire detections, white ones are city lights.
@@ -118,7 +116,7 @@ function Years({ facts }: { facts: Facts }) {
             : 'Every day since November 2000, all satellites added up. The picture brightens each time a VIIRS satellite joins: 2012, 2018 and 2023.'}</p></div>
         <Seg label="Scale of the picture" value={one ? 1 : 0} onChange={(v) => setOne(v === 1)} options={[{ value: 0, label: 'As counted' }, { value: 1, label: 'On one scale' }]} />
       </div>
-      <div className="mt-4 beside:mt-6"><RecordMatrix dark start={facts.manifest.start} values={one ? facts.fused : facts.counted} rowHeight={row} selected={STORY_DATE} onHover={setDay} onPick={(d) => openGlobe(d)} label={one ? 'Harmonized fire index of Indonesia per day' : 'Fire detections in Indonesia per day, all satellites'} /></div>
+      <div className="mt-4 beside:mt-6"><RecordMatrix dark start={facts.manifest.start} values={one ? facts.fused : facts.counted} rowHeight={row} selected={STORY_DATE} onHover={setDay} onPick={(d) => useApp.getState().set(onGlobe(d))} label={one ? 'Harmonized fire index of Indonesia per day' : 'Fire detections in Indonesia per day, all satellites'} /></div>
       <p className="num mt-2 h-5 text-[13px] text-muted">{day ? <><b className="text-ink">{fmtDate(day.date)}</b> {Number.isNaN(day.value) ? 'unknown' : `${fmtNum(day.value)} ${one ? 'on one scale' : 'detections'}`}</> : 'Select a day to open it. Dotted: no data.'}</p>
     </div>
   )
@@ -133,7 +131,6 @@ function useMatrixRow(): number {
 
 const DAYS = ['2002-08-19', '2006-10-01', '2015-09-08', '2026-10-07', '2026-10-22']
 function Closing({ facts, noGlobe }: { facts: Facts | null; noGlobe: boolean }) {
-  const set = useApp((s) => s.set)
   return (
     <section data-testid="story-open" className="relative px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:px-8 md:pb-10 beside:grid beside:min-h-lvh beside:grid-rows-[1fr_auto] beside:px-12 beside:pb-8 beside:pt-8">
       <div className="beside:max-w-[min(30rem,42vw)] beside:self-center">
@@ -142,8 +139,8 @@ function Closing({ facts, noGlobe }: { facts: Facts | null; noGlobe: boolean }) 
             <h2 className="display max-w-[11ch] text-[clamp(2.2rem,4.4vw,4rem)] short:text-[clamp(1.9rem,3.6vw,3rem)]">{facts ? fmtNum(facts.days) : 'All'} days are in here</h2>
             <Text>{noGlobe ? 'Pick any day since 1 November 2000 and click a fire to read its record.' : 'Turn the globe, run any day since 1 November 2000, and click a fire to read its record.'}</Text>
             <div className="mt-6 flex flex-wrap gap-2.5">
-              <button type="button" className="btn btn-primary h-12 px-5 text-[15px]" onClick={() => openGlobe()}>{noGlobe ? 'Open the map' : 'Open the globe'}</button>
-              <button type="button" className="btn h-12 bg-[rgba(5,7,10,.5)] px-5 text-[15px]" onClick={() => set({ page: 'harmonization' })}>See how the scale was tested</button>
+              <PageLink to={GLOBE} className="btn btn-primary h-12 px-5 text-[15px]">{noGlobe ? 'Open the map' : 'Open the globe'}</PageLink>
+              <PageLink to={{ page: 'harmonization' }} className="btn h-12 bg-[rgba(5,7,10,.5)] px-5 text-[15px]">See how the scale was tested</PageLink>
             </div>
           </div>
         </div>
@@ -161,7 +158,7 @@ function Days({ facts }: { facts: Facts }) {
       <thead><tr className="text-left text-muted"><th className="py-2 font-normal">Start with</th><th className="px-3 py-2 text-right font-normal">Counted</th><th className="py-2 text-right font-normal">On one scale</th></tr></thead>
       <tbody>{DAYS.map((d) => { const f = facts.day(d); return (
         <tr key={d} className="group relative hover:bg-white/10 [&>*]:border-t [&>*]:border-white/20">
-          <th scope="row" className="text-left font-normal"><button type="button" onClick={() => openGlobe(d)} className="display min-h-11 text-left text-[15px] after:absolute after:inset-0 beside:text-[17px]">{longDate(d)}</button></th>
+          <th scope="row" className="text-left font-normal"><PageLink to={onGlobe(d)} className="display inline-flex min-h-11 items-center text-left text-[15px] after:absolute after:inset-0 beside:text-[17px]">{longDate(d)}</PageLink></th>
           <td className="num px-3 text-right">{fmtNum(f.raw)}</td><td className="num text-right font-bold">{fmtNum(f.fused)}</td>
         </tr>) })}</tbody>
     </table>

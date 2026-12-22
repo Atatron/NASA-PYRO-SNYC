@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 // ---- typed contracts (subset of fields used by the UI) ----
 export interface Envelope {
@@ -58,6 +58,19 @@ export class ApiError extends Error {
   constructor(status: number, msg: string) { super(msg); this.status = status }
 }
 
+/** Why a request failed, for the end of a sentence, when the server gives no reason of its own. */
+export function reasonOf(status: number): string {
+  if (status === 0) return 'the server cannot be reached. Check the connection.'
+  if (status === 408 || status === 504) return 'the server ran out of time. A smaller area or fewer days need less of it.'
+  if (status === 429) return 'too many questions at once. Try again in a minute.'
+  if (status >= 500) return 'the server stopped before it was done. Try again in a minute.'
+  return `the server refused the question (code ${status}).`
+}
+
+let awake = false
+/** False until the server has answered once in this visit: it sleeps between visits, and the first answer takes a while. */
+export const serverAwake = () => awake
+
 // ---- loading progress: how many data requests of the current burst have finished ----
 type Progress = { total: number; done: number }
 let progress: Progress = { total: 0, done: 0 }
@@ -103,6 +116,19 @@ function toStore(url: string, body: string) {
   caches.open(key).then((c) => c.put(url, new Response(body, { headers: { 'content-type': 'application/json' } }))).catch(() => {})
 }
 
+const pause = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000))
+/** Comes back a few times when the server asks for a moment, because others are waiting. */
+async function patiently(ask: () => Promise<Response>): Promise<Response> {
+  let r = await ask()
+  for (let n = 0; n < 3 && r.status === 503; n++) {
+    const wait = Number(r.headers.get('retry-after'))
+    if (!(wait > 0 && wait <= 10)) break
+    await pause(wait)
+    r = await ask()
+  }
+  return r
+}
+
 let sendAreaAgain: ((url: string) => Promise<boolean>) | null = null
 /** `f` hands a drawn area to a server that does not know it (another instance, or one that slept); true: ask again. */
 export function onUnknownArea(f: (url: string) => Promise<boolean>): void { sendAreaAgain = f }
@@ -115,13 +141,11 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
     p = (async () => {
       const stored = await fromStore<T>(url)
       if (stored !== undefined) return stored
-      let r = await fetch(url)
-      if (r.status === 422 && url.includes('aoi=custom') && (await sendAreaAgain?.(url).catch(() => false))) r = await fetch(url)
-      if (!r.ok) {
-        let msg = `${r.status} ${r.statusText}`
-        try { const j = await r.json(); msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail) } catch { /* not JSON */ }
-        throw new ApiError(r.status, msg)
-      }
+      const ask = () => patiently(() => fetch(url).catch(() => { throw new ApiError(0, reasonOf(0)) }))
+      let r = await ask()
+      if (r.status < 500) awake = true
+      if (r.status === 422 && url.includes('aoi=custom') && (await sendAreaAgain?.(url).catch(() => false))) r = await ask()
+      if (!r.ok) throw new ApiError(r.status, await detailOf(r))
       const text = await r.text()
       toStore(url, text)
       return JSON.parse(text) as T
@@ -137,14 +161,23 @@ export async function getJSON<T>(url: string, signal?: AbortSignal, quiet = fals
   })
 }
 
-export function clearCache() { cache.clear() } // memory only; stored answers are keyed by revision
+async function detailOf(r: Response): Promise<string> {
+  try {
+    const { detail } = (await r.json()) as { detail?: unknown }
+    return typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : reasonOf(r.status)
+  } catch { return reasonOf(r.status) } // a host that stops the server answers with a page of its own
+}
 
-export interface Q<T> { data: T | null; loading: boolean; error: string | null; url: string | null }
+export function clearCache() { cache.clear() } // memory only; stored answers are keyed by revision
+/** Keeps an answer that came with another question, so that nobody asks for it again. */
+export const remember = (url: string, answer: unknown) => { cache.set(url, answer) }
+
+export interface Q<T> { data: T | null; loading: boolean; error: string | null; url: string | null; retry?: () => void }
 
 /** Returns data only for the CURRENT url: results of outdated requests are discarded. */
 export function useApi<T>(url: string | null): Q<T> {
   const [state, setState] = useState<Q<T>>({ data: null, loading: !!url, error: null, url: null })
-  const cur = useRef<string | null>(null)
+  const cur = useRef<string | null>(null), [attempt, setAttempt] = useState(0)
   useEffect(() => {
     cur.current = url
     if (!url) { setState({ data: null, loading: false, error: null, url: null }); return }
@@ -159,13 +192,14 @@ export function useApi<T>(url: string | null): Q<T> {
       },
     )
     return () => ac.abort()
-  }, [url])
-  return state
+  }, [url, attempt])
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return useMemo(() => ({ ...state, retry }), [state, retry])
 }
 
 export async function postJSON<T>(url: string, body: unknown): Promise<T> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new ApiError(r.status, typeof j.detail === 'string' ? j.detail : `Request failed (${r.status})`)
+  if (!r.ok) throw new ApiError(r.status, typeof j.detail === 'string' ? j.detail : reasonOf(r.status))
   return j as T
 }

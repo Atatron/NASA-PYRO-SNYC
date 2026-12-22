@@ -10,27 +10,23 @@ import { SERIES_IN, WORDS, dateIn, monthIn, monthsShort, number, seasonIn, spanI
 import { Race } from './Race'
 import { hotWeeks } from './words'
 
-const PRINTING = 'printing-briefing'
-
 export function Briefing({ season, crit, share, area, lang, onClose }: { season: SeasonOf; crit: Critical | null; share: number; area: string; lang: Lang; onClose: () => void }) {
   const t = WORDS[lang], first = useRef<HTMLButtonElement>(null), [climate, setClimate] = useState<ClimateTable | null>(null), base = season.base!, own = base.place?.focus, others = base.place?.others ?? []
   useEffect(() => { loadClimate().then(setClimate, () => { /* the sheet is complete without the ocean lines */ }) }, [])
   useEffect(() => {
     const root = document.getElementById('root'), back = document.activeElement as HTMLElement | null
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }, after = () => document.body.classList.remove(PRINTING)
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     root?.setAttribute('inert', '')
     first.current?.focus()
     window.addEventListener('keydown', key)
-    window.addEventListener('afterprint', after)
-    return () => { root?.removeAttribute('inert'); window.removeEventListener('keydown', key); window.removeEventListener('afterprint', after); after(); back?.focus() }
+    return () => { root?.removeAttribute('inert'); window.removeEventListener('keydown', key); back?.focus() }
   }, [onClose])
   const usual = others.length >= 5 ? median(others.map((x) => x.toDate)) : null, until = base.year === base.latest ? base.asOf : null, says = lang === 'id' ? temuan(base.place, until) : finding(base.place, until && dateIn('en', until), 'detections'), season3 = base.usual?.season
   const hot = useMemo(() => (crit ? hotWeeks(crit.weeks) : []), [crit]), months = useMemo(() => monthsShort(lang), [lang])
-  const print = () => { document.body.classList.add(PRINTING); window.print() }
   return createPortal(
     <div className="briefing-overlay fixed inset-0 z-[3000] overflow-auto bg-black/70 p-3 md:p-6" role="dialog" aria-modal="true" aria-label={`${t.title}, ${area}`}>
       <div className="no-print mx-auto mb-3 flex max-w-[820px] justify-end gap-2">
-        <button ref={first} type="button" className="btn btn-primary" onClick={print}>{t.print}</button>
+        <button ref={first} type="button" className="btn btn-primary" onClick={() => window.print()}>{t.print}</button>
         <button type="button" className="btn bg-bg" onClick={onClose}>{t.close}</button>
       </div>
       <article className="briefing-sheet mx-auto max-w-[820px] p-6 text-[13px] leading-relaxed md:p-10" lang={lang}>
@@ -38,7 +34,7 @@ export function Briefing({ season, crit, share, area, lang, onClose }: { season:
         <h1 className="display mt-2 text-[1.75rem] leading-[1.12]">{says ?? `${area}, ${base.year}`}</h1>
         <p className="mt-2 text-muted">{t.counted} {dateIn(lang, base.asOf, true)}. {t.series}: {SERIES_IN[lang][season.series]}.</p>
         <h2 className="mt-5">{t.chart}</h2>
-        <Race all={base.all} year={base.year} usualSeason={null} noun={season.noun} months={months} usual={t.usualword} />
+        <Race all={base.all} year={base.year} usualSeason={null} noun={season.noun} months={months} usual={t.usualword} tall={310} digits={(v) => number(v, lang)} />
         <div className="mt-4 grid gap-x-10 gap-y-1 sm:grid-cols-2">
           <section>
             <h2>{base.year}</h2>

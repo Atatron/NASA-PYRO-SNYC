@@ -19,6 +19,10 @@ export function criticalFinding(weeks: Critical['weeks']): string {
   return `${hot.length} weeks were each ${often}, more often than any other`
 }
 
+/** "97 of the last 180 days were above normal for their date"; `days` starts with an article or a number. */
+export const aboveNormal = (above: number, days: string): string =>
+  above > 1 ? `${above} of ${days} were above normal for their date` : `${above ? '1' : 'None'} of ${days} was above normal for its date`
+
 /** What the last days show against the same dates of earlier years. */
 export function lastDaysFinding(name: string, w: { value: number; higher_than_years: number; n_years: number } | null, from: string, to: string): string {
   const when = from.slice(5, 7) === to.slice(5, 7) ? `${Number(from.slice(8))} to ${dayAndMonth(to)}` : `${dayAndMonth(from)} to ${dayAndMonth(to)}`

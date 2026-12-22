@@ -1,7 +1,8 @@
 // How the counts of one day become one number. The page shows this sum, and a test holds it against the packed record.
 import type { Inventory } from '../api'
 import type { DailyTotals } from '../record/format'
-import { fmtNum } from '../util'
+import { detections } from '../atlas/words'
+import { fmtFine } from '../util'
 
 export interface TraceRow { key: string; count: number | null; factor: number | null; value: number | null }
 export interface Trace { rows: TraceRow[]; total: number; mean: number | null; used: number }
@@ -22,7 +23,7 @@ export function countsOf(d: DailyTotals, platforms: readonly string[], day: numb
 }
 
 export const traceTitle = (t: Trace): string =>
-  t.total === 0 ? 'No detections on this day' : t.mean === null ? `${fmtNum(t.total)} detections, and no harmonized number` : `How ${fmtNum(t.total)} detections become ${fmtNum(Math.round(t.mean))}`
+  t.total === 0 ? 'No detections on this day' : t.mean === null ? `${detections(t.total)}, and no harmonized number` : `How ${detections(t.total)} ${t.total === 1 ? 'becomes' : 'become'} ${fmtFine(t.mean)}`
 
 export interface Holding { platform: string; rows: number; parts: { stream: string; provisional: boolean; first: string; last: string; rows: number }[] }
 

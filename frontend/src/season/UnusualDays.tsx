@@ -6,7 +6,7 @@ import { useWidth } from '../atlas/useWidth'
 import { longDate } from '../record/seasons'
 import { BANDS, type Band, type DayScore } from '../record/rules'
 import { BAND_COLOR } from '../theme'
-import { MON3, fmtNum } from '../util'
+import { MON3, fmtFine } from '../util'
 import { ticks } from './axis'
 
 export function UnusualDays({ days, byBand, noun, onPick }: { days: DayScore[]; byBand: Record<Band, number>; noun: string; onPick: (date: string) => void }) {
@@ -20,7 +20,7 @@ export function UnusualDays({ days, byBand, noun, onPick }: { days: DayScore[]; 
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={`Daily ${noun} against the usual range of the date`} className="block cursor-pointer touch-pan-y" onPointerLeave={() => setOver(null)}
           onPointerMove={(e) => { const i = Math.floor((e.clientX - e.currentTarget.getBoundingClientRect().left) / band); setOver(i >= 0 && i < days.length ? i : null); setAt({ x: e.clientX, y: e.clientY }) }} onClick={() => d && onPick(d.date)}>
-          {ticks(most, 3).map((v) => <g key={v}><line x1={0} x2={width} y1={y(v)} y2={y(v)} stroke="var(--c-line)" /><text x={0} y={y(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(v)}</text></g>)}
+          {ticks(most, 3).map((v) => <g key={v}><line x1={0} x2={width} y1={y(v)} y2={y(v)} stroke="var(--c-line)" /><text x={0} y={y(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtFine(v)}</text></g>)}
           {days.map((x, i) => x.value === null
             ? <rect key={x.date} x={i * band} y={base - 6} width={Math.max(1, band - 1)} height={6} fill="var(--c-line)" />
             : <rect key={x.date} x={i * band + band * 0.12} y={y(x.value)} width={Math.max(1, band * 0.76)} height={Math.max(x.value > 0 ? 1 : 0, base - y(x.value))} fill={x.band ? BAND_COLOR[x.band] : 'var(--c-edge)'} opacity={over === null || over === i ? 1 : 0.6} />)}
@@ -31,9 +31,9 @@ export function UnusualDays({ days, byBand, noun, onPick }: { days: DayScore[]; 
           {days.map((x, i) => x.date.endsWith('-01') && i * band < width - 30 && <text key={x.date} x={i * band} y={height - 6} fontSize={12} fill="var(--c-muted)">{MON3[Number(x.date.slice(5, 7)) - 1]}</text>)}
         </svg>
       )}
-      {d && <Tip x={at.x} y={at.y}><b>{longDate(d.date)}</b><br />{d.value === null ? 'no record' : <>{fmtNum(d.value)}{d.band && `, ${d.band}`}{d.median !== undefined && <><br />usual {fmtNum(d.p25!)} to {fmtNum(d.p75!)}, median {fmtNum(d.median)}</>}</>}</Tip>}
+      {d && <Tip x={at.x} y={at.y}><b>{longDate(d.date)}</b><br />{d.value === null ? 'no record' : <>{fmtFine(d.value)}{d.band && `, ${d.band}`}{d.median !== undefined && <><br />usual {fmtFine(d.p25!)} to {fmtFine(d.p75!)}, median {fmtFine(d.median)}</>}</>}</Tip>}
     </div>
-    <div className="mt-3"><Steps items={BANDS.filter((b) => byBand[b]).map((b) => ({ color: BAND_COLOR[b], label: `${b}, ${fmtNum(byBand[b])}` }))} unit="Days" /></div>
+    <div className="mt-3"><Steps items={BANDS.filter((b) => byBand[b]).map((b) => ({ color: BAND_COLOR[b], label: `${b}, ${fmtFine(byBand[b])}` }))} unit="Days" /></div>
     </>
   )
 }

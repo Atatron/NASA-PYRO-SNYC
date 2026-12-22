@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
+import { addressOf } from '../address'
 import { viewFiles } from '../files/downloads'
-import { serializeState, useApp, viewConfig } from '../state'
+import { useApp, viewConfig } from '../state'
 import { cls, downloadBlob } from '../util'
-import { useView } from '../workspace'
+import { PageLink } from './PageLink'
 import { Icon } from './ui'
 
 const ITEM = 'flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-hover active:bg-soft'
@@ -13,7 +14,7 @@ export function ExportMenu({ onClose, className = 'absolute right-0 top-11 max-h
   useEffect(() => { ref.current?.querySelector<HTMLElement>('a,button')?.focus() }, [])
   const close = () => { window.setTimeout(onClose, 0) } // the browser needs the link for a moment after the click
   const copy = async () => {
-    const url = `${location.origin}${location.pathname}#${serializeState(useApp.getState())}`
+    const url = `${location.origin}${location.pathname}${addressOf()}`
     try { await navigator.clipboard.writeText(url) } catch { window.prompt('Copy this link', url) }
     onClose()
   }
@@ -25,7 +26,7 @@ export function ExportMenu({ onClose, className = 'absolute right-0 top-11 max-h
         : <div key={f.id} role="menuitem" aria-disabled="true" className={cls(ITEM, 'cursor-not-allowed text-muted hover:bg-transparent')}><Icon name="download" />{text(f.name, f.what)}</div>)}
       <button type="button" role="menuitem" className={ITEM} onClick={() => void copy()}><Icon name="link" />{text('Link to this view', 'Settings only. An area that you drew opens on this computer only.')}</button>
       <button type="button" role="menuitem" className={ITEM} onClick={() => { downloadBlob(JSON.stringify(viewConfig(useApp.getState()), null, 2), 'pyrosync_view.json', 'application/json'); onClose() }}><Icon name="file" />{text('Saved view', 'The same settings as a small file')}</button>
-      <button type="button" role="menuitem" className={cls(ITEM, 'border-t border-line')} data-testid="all-files" onClick={() => { useView.getState().set({ metView: 'files' }); s.set({ page: 'data' }); onClose() }}><span className="link">All files, and how to add data</span></button>
+      <PageLink role="menuitem" className={cls(ITEM, 'border-t border-line')} data-testid="all-files" to={{ page: 'data' }} view={{ metView: 'files' }} onClick={close}><span className="link">All files, and how to add data</span></PageLink>
     </div>
   )
 }

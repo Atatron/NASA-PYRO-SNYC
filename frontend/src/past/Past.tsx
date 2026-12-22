@@ -6,13 +6,13 @@ import { ElevatedList, ElevatedSettings } from '../components/Elevated'
 import { PickWord } from '../components/PickWord'
 import { ErrorNote, Loading } from '../components/ui'
 import { useElevated } from '../hooks'
-import { extremes, pair, pairJoin, pairSays } from '../record/spans'
+import { extremes, pair, pairSentence } from '../record/spans'
 import { dayAndMonth, longDate } from '../record/seasons'
 import { useSatellites } from '../record/usePacked'
 import { NoDetections } from '../season/Season'
 import { useSeason } from '../season/useSeason'
 import { useApp } from '../state'
-import { fmtNum } from '../util'
+import { fmtFine } from '../util'
 import { Busiest, useBusiest } from './Busiest'
 import { TwoYears } from './TwoYears'
 import { WholeRecord } from './WholeRecord'
@@ -24,15 +24,15 @@ export default function Past() {
   if (!rec.values || !base) return <Page><Loading label={rec.packed ? 'Unpacking the record' : 'Asking the analysis server for the whole record'} /></Page>
   if (base.all.every((y) => y.total === 0)) return <NoDetections />
   const years = base.all.map((y) => y.year), ends = extremes(base.all), fall: [number, number] = ends ? [ends.most, ends.least] : [years.at(-1)!, years[0]], [a, b] = chosen && chosen.every((y) => years.includes(y)) ? chosen : fall
-  const two = years.length > 1 && a !== b ? pair(rec.start, rec.values, a, b) : null, says = two ? pairSays(two.total.a, two.total.b) : ''
+  const two = years.length > 1 && a !== b ? pair(rec.start, rec.values, a, b) : null, says = two && pairSentence(two.total.a, two.total.b, noun)
   // the same year twice says nothing, so the other one gives way
   const pick = (which: 0 | 1) => (v: string) => { const y = Number(v); setChosen(which === 0 ? [y, y === b ? a : b] : [y === a ? b : a, y]) }
   const word = (which: 0 | 1) => <PickWord label={which ? 'Second year' : 'First year'} testid={which ? 'year-b' : 'year-a'} value={String(which ? b : a)} options={[...years].reverse().map(String)} onChange={pick(which)} />
   const month = (first: string) => { s.goTo(first); s.set({ page: 'calendar', calendarScale: 'month' }) }
   return (
     <Page testid="past">
-      <Finding lead={<><span className="text-ink">{two && `On the ${two.total.days} dates that both years have: ${fmtNum(two.total.a)} and ${fmtNum(two.total.b)}. `}{(a === base.latest || b === base.latest) && `${base.latest} counts up to ${dayAndMonth(base.last)}. `}</span><SeriesNote series={series} rec={rec} /></>}>
-        {two ? <>{word(0)} {says} {noun} {pairJoin(says)} {word(1)}</> : `The record of this area holds one year, ${years[0]}`}
+      <Finding lead={<><span className="text-ink">{two && `On the ${two.total.days} dates that both years have: ${fmtFine(two.total.a)} and ${fmtFine(two.total.b)}. `}{(a === base.latest || b === base.latest) && `${base.latest} counts up to ${dayAndMonth(base.last)}. `}</span><SeriesNote series={series} rec={rec} /></>}>
+        {says ? <>{says[0]}{word(0)}{says[1]}{word(1)}{says[2]}</> : `The record of this area holds one year, ${years[0]}`}
       </Finding>
       {two && (
         <Sheet open title={`Day by day, ${a} above and ${b} below`} testid="pair"

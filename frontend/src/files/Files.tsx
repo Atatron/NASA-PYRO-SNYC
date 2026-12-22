@@ -17,7 +17,7 @@ export function Files({ regions }: { regions: Region[] }) {
     <Page testid="files">
       <Finding lead="Each file carries the area, the days and the filters of the page, and each ZIP a list of them with the version of the data and the time of the export. The numbers are the ones on the screen.">Take {area} with you</Finding>
       <Sheet open testid="downloads" title="This view" lead={changed > 0 ? `With ${changed} changed ${changed === 1 ? 'filter' : 'filters'}.` : 'With the default filters.'}><Rows files={viewFiles(s)} /></Sheet>
-      <Sheet testid="results" title="Results over the whole record" lead="These take the server up to a minute."><Rows files={resultFiles(s)} /></Sheet>
+      <Sheet testid="results" title="Results over the whole record" lead="The server works these out when you ask for them."><Rows files={resultFiles(s)} /></Sheet>
       <SavedView />
       {readonly === true && <ReadOnly />}
       {readonly === false && <><Import /><Refresh /><Batches /></>}

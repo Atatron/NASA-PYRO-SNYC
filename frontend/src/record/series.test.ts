@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { decodeDaily, gunzip, type Manifest } from './format'
-import { dailySeries, dayAt, dayOfYear, quantile, sliceDays, yearRows, yearTotal } from './series'
+import { dailySeries, dayAt, dayOfYear, namedRows, numberedRows, quantile, scaleTop, sliceDays, yearRows, yearTotal } from './series'
 import { diffDays } from '../util'
 
 const read = (p: string) => readFileSync(new URL(`../../public/record/${p}`, import.meta.url))
@@ -39,10 +39,29 @@ describe('daily series', () => {
     expect(dayAt(m.start, rows[4].first + dayOfYear('2004-02-29'))).toBe('2004-02-29')
   })
 
+  it('gives a colour scale that is never empty', () => {
+    expect(scaleTop([1, 2, 3, 4, 100], 0.5)).toBe(3)
+    expect(scaleTop([0, 0, 0, 0.5, NaN], 0.5)).toBe(0.5) // nearly every day without fire: the highest day sets the scale
+    expect(scaleTop([0, 0, NaN], 0.5)).toBe(1)
+  })
   it('ignores unknown days in quantiles and totals', () => {
     const v = [NaN, 1, 2, 3, NaN, 4]
     expect(quantile(v, 0.5)).toBe(3)
     expect(quantile([NaN], 0.5)).toBe(0)
     expect(yearTotal(v, { year: 1, first: -1, days: 5 })).toEqual({ total: 6, known: 3 })
+  })
+})
+
+describe('labels of rows that are thinner than a line of text', () => {
+  it('names every row while there is room', () => {
+    expect([...namedRows(4, 15)]).toEqual([0, 1, 2, 3])
+    expect([...numberedRows([5, 1, 9, 2], 15)].sort()).toEqual([0, 1, 2, 3])
+  })
+  it('counts back from the last row, so that the current year keeps its name', () => {
+    expect([...namedRows(6, 9)]).toEqual([1, 3, 5])
+    expect([...namedRows(7, 5)]).toEqual([0, 3, 6])
+  })
+  it('writes the last total and then the largest ones, never two in reach of each other', () => {
+    expect([...numberedRows([1, 8, 9, 2, 7, 3], 9)].sort()).toEqual([0, 2, 5])
   })
 })

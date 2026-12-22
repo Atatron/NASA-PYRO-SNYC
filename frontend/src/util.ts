@@ -42,6 +42,13 @@ export function fmtNum(v: number | null | undefined, digits = 0): string {
   if (v === null || v === undefined || Number.isNaN(v)) return 'n/a'
   return v.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: 0 })
 }
+/** First letter large, the rest as it is. */
+export const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+/** A reason as a whole sentence; the server gives some without a full stop. */
+export const closed = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`)
+/** Whole numbers, except for fractions below 10: those keep two digits, so that a value above zero never reads as 0. */
+export const fmtFine = (v: number | null | undefined): string =>
+  v && v > 0 && v < 10 && !Number.isInteger(v) ? v.toLocaleString('en-US', { maximumSignificantDigits: 2 }) : fmtNum(v)
 
 // Colours live in theme.ts because they follow the light and dark theme.
 export { SERIES_COLOR, ramp, rampBins, rampColor } from './theme'

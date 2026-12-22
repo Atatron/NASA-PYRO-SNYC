@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyViewConfig, isDefaultFilter, readHash, serializeState, useApp, viewConfig } from './state'
+import { applyViewConfig, isDefaultFilter, readHash, serializeState, settingsOf, useApp, viewConfig } from './state'
 
 describe('settings from links', () => {
   it('starts with the opening when the address names nothing', () => {
@@ -45,7 +45,7 @@ describe('settings from links', () => {
 
   it('survives a round trip through the address and through a view file', () => {
     const s = { ...useApp.getState(), page: 'explore' as const, aoi: 'region:sumatra', percentile: 95, minute: 120 }
-    const back = readHash(serializeState(s))
+    const back = settingsOf(`#${serializeState(s)}`)
     expect(back).toMatchObject({ page: 'explore', aoi: 'region:sumatra', percentile: 95, minute: 120, viirsConf: s.viirsConf })
     expect(applyViewConfig(JSON.parse(JSON.stringify(viewConfig(s))))).toEqual(back)
   })

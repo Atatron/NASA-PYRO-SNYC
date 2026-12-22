@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useApi, type Daily, type Elevated, type Inventory, type Region } from './api'
+import { useAnswer } from './record/answers'
 import { loadOutlines } from './record/client'
 import { filterParams, useApp, type AppState } from './state'
 
@@ -10,9 +11,9 @@ export function useFilterQS(): string {
     [s.start, s.end, s.platforms, s.modisMinConf, s.viirsConf, s.types, s.daynight, s.aoi, s.grid, s.revision])
 }
 
+export const inventoryUrl = (revision: number) => `/api/inventory?_rev=${revision}`
 export function useInventory() {
-  const rev = useApp((s) => s.revision)
-  return useApi<Inventory>(`/api/inventory?_rev=${rev}`)
+  return useApi<Inventory>(inventoryUrl(useApp((s) => s.revision)))
 }
 
 /** The 41 selectable areas: from the packed record at once, from the server when that is not there. */
@@ -29,7 +30,7 @@ export function useDaily() {
   const qs = useFilterQS()
   const ok = useApp((s) => s.platforms.length > 0)
   const fused = useApp((s) => s.series === 'FUSED')
-  return useApi<Daily>(ok ? `/api/daily?${qs}${fused ? '&fused=true' : ''}` : null)
+  return useAnswer<Daily>(ok ? `/api/daily?${qs}${fused ? '&fused=true' : ''}` : null)
 }
 
 function elevatedUrl(qs: string, s: AppState): string {
@@ -48,7 +49,7 @@ export function useElevated() {
   const qs = useFilterQS()
   const s = useApp()
   const valid = s.platforms.length > 0 && seriesAvailable(s)
-  return useApi<Elevated>(valid ? elevatedUrl(qs, s) : null)
+  return useAnswer<Elevated>(valid ? elevatedUrl(qs, s) : null)
 }
 
 function seriesAvailable(s: Pick<AppState, 'series' | 'platforms'>): boolean {

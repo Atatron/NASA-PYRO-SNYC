@@ -23,11 +23,11 @@ const dan = (v: number[]) => { const y = [...v].sort((a, b) => a - b); return y.
 export function temuan(s: Standing | null, asOf: string | null): string | null {
   if (!s || s.others.length < 5) return null
   const year = s.focus.year, above = s.above.map((x) => x.year), below = s.below.map((x) => x.year)
-  const says = !above.length ? `tidak ada tahun lain dengan deteksi sebanyak ${year}.`
-    : above.length <= 3 ? `hanya ${dan(above)} yang mencatat lebih banyak deteksi daripada ${year}.`
-      : !below.length ? `semua tahun lain mencatat lebih banyak deteksi daripada ${year}.`
-        : below.length <= 2 ? `hanya ${dan(below)} yang mencatat lebih sedikit deteksi daripada ${year}.`
-          : `${year} berada di peringkat ${above.length + 1} dari ${s.others.length + 1} tahun menurut jumlah deteksi.`
+  const says = !above.length ? `tidak ada tahun lain dengan deteksi sebanyak ${year}`
+    : above.length <= 3 ? `hanya ${dan(above)} yang mencatat lebih banyak deteksi daripada ${year}`
+      : !below.length ? `semua tahun lain mencatat lebih banyak deteksi daripada ${year}`
+        : below.length <= 2 ? `hanya ${dan(below)} yang mencatat lebih sedikit deteksi daripada ${year}`
+          : `${year} berada di peringkat ${above.length + 1} dari ${s.others.length + 1} tahun menurut jumlah deteksi`
   return asOf ? `Sampai ${dateIn('id', asOf)}, ${says}` : `${says[0].toUpperCase()}${says.slice(1)}`
 }
 

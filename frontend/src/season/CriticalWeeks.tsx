@@ -6,7 +6,7 @@ import { span } from '../atlas/words'
 import { weekSpan, type Critical, type CriticalPeriod } from '../record/rules'
 import { SLOTS, slotOf } from '../record/seasons'
 import { rampColor } from '../theme'
-import { MON3, cls, fmtNum } from '../util'
+import { MON3, cls, fmtFine } from '../util'
 import { MONTH_SLOT } from './axis'
 import { hotWeeks } from './words'
 
@@ -43,7 +43,7 @@ export function CriticalWeeks({ crit, chosen, onChoose, noun, year }: { crit: Cr
           {crit.periods.map((p) => {
             const a = x(slotOf(p.start)), w = Math.max(3, (p.days / SLOTS) * plot), row = TOP + all.indexOf(p.year) * ROW, on = chosen?.start === p.start
             return (
-              <g key={p.start} className="cursor-pointer" onClick={() => onChoose(p)} onPointerMove={tell([span(p.start, p.end), `${p.days} days, ${fmtNum(p.total)} in all, up to ${fmtNum(p.peak)} a day`])}>
+              <g key={p.start} className="cursor-pointer" onClick={() => onChoose(p)} onPointerMove={tell([span(p.start, p.end), `${p.days} days, ${fmtFine(p.total)} in all, up to ${fmtFine(p.peak)} a day`])}>
                 <rect x={a} y={row - 1} width={w} height={ROW} fill="transparent" />
                 <rect x={a} y={row + 2} width={w} height={ROW - 5} fill={rampColor(p.total / p.days, top)} stroke={on ? 'var(--c-ink)' : 'none'} strokeWidth={2} />
               </g>
@@ -66,9 +66,9 @@ export function LargestPeriods({ periods, chosen, onChoose, onShow }: { periods:
           <li key={p.start} className="border-t border-line">
             <button type="button" aria-expanded={on} onClick={() => onChoose(p)} className="block w-full py-2 text-left hover:bg-hover">
               <span className={cls('block text-sm', on && 'font-bold')}>{span(p.start, p.end)}</span>
-              <span className="num block text-[13px] text-muted">{p.days} days, {fmtNum(p.total)} detections</span>
+              <span className="num block text-[13px] text-muted">{p.days} days, {fmtFine(p.total)} detections</span>
             </button>
-            {on && <div className="pb-3 text-[13px] leading-relaxed text-muted">The highest day was {span(p.peakDate, p.peakDate)} with {fmtNum(p.peak)}. Every day was above {fmtNum(p.threshold)}.{p.open && ' A day without a record touches this run, or the archive ends there, so it may have been longer.'}<br />
+            {on && <div className="pb-3 text-[13px] leading-relaxed text-muted">The highest day was {span(p.peakDate, p.peakDate)} with {fmtFine(p.peak)}. Every day was above {fmtFine(p.threshold)}.{p.open && ' A day without a record touches this run, or the archive ends there, so it may have been longer.'}<br />
               <button type="button" className="link mt-1 text-ink" onClick={() => onShow(p)}>See {span(p.peakDate, p.peakDate)} on the globe</button></div>}
           </li>
         )

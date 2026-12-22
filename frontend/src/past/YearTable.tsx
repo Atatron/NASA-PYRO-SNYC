@@ -1,13 +1,14 @@
 // Every year and every satellite in numbers. Detections come from the packed record, the other measures from the server.
 import { useMemo, useState } from 'react'
-import { useApi, type History } from '../api'
+import type { History } from '../api'
 import { Answer } from '../atlas/Sheet'
 import { Seg } from '../components/ui'
+import { useAnswer } from '../record/answers'
 import { yearRows, yearTotal } from '../record/series'
 import type { Satellites } from '../record/usePacked'
 import { filterParams, useApp } from '../state'
 import { SERIES_COLOR } from '../theme'
-import { addDays, fmtNum } from '../util'
+import { addDays, fmtFine } from '../util'
 import { SAT_NAME } from './WholeRecord'
 
 type Measure = 'detections' | 'sum_daily_cells' | 'distinct_cells' | 'frp_sum'
@@ -38,7 +39,7 @@ function Counted({ sats }: { sats: Satellites }) {
 }
 
 function Asked({ measure }: { measure: Measure }) {
-  const s = useApp(), [from, to] = s.dataRange ?? ['', ''], q = useApi<History>(from ? `/api/history?${filterParams({ ...s, start: from, end: to })}` : null)
+  const s = useApp(), [from, to] = s.dataRange ?? ['', ''], q = useAnswer<History>(from ? `/api/history?${filterParams({ ...s, start: from, end: to })}` : null)
   return (
     <Answer q={q} what="Every year" height={420}>
       {(d) => {
@@ -55,7 +56,7 @@ function Table({ keys, rows }: { keys: string[]; rows: Row[] }) {
       <table className="num w-full min-w-[44rem] text-sm" data-testid="year-table">
         <thead><tr className="border-b border-edge text-[13px] text-muted"><th scope="col" className="sticky left-0 bg-bg py-2 pr-4 text-left font-normal">Year</th>{keys.map((k) => <th key={k} scope="col" className="py-2 pl-4 text-right font-normal"><span className="mr-1.5 inline-block h-2 w-2" style={{ background: SERIES_COLOR[k] }} />{NAME[k] ?? k}</th>)}<th scope="col" className="py-2 pl-4 text-right font-normal">Record</th></tr></thead>
         <tbody>{[...rows].reverse().map((r) => (
-          <tr key={r.year} className="border-b border-line hover:bg-hover"><th scope="row" className="sticky left-0 bg-bg py-1.5 pr-4 text-left font-bold">{r.year}</th>{r.cells.map((v, i) => <td key={keys[i]} className={`py-1.5 pl-4 text-right ${keys[i] === 'FUSED' ? 'font-bold' : ''}`}>{v === null ? <span className="sr-only">not in orbit or no record</span> : fmtNum(v)}</td>)}<td className="py-1.5 pl-4 text-right text-muted">{r.note || 'whole year'}</td></tr>
+          <tr key={r.year} className="border-b border-line hover:bg-hover"><th scope="row" className="sticky left-0 bg-bg py-1.5 pr-4 text-left font-bold">{r.year}</th>{r.cells.map((v, i) => <td key={keys[i]} className={`py-1.5 pl-4 text-right ${keys[i] === 'FUSED' ? 'font-bold' : ''}`}>{v === null ? <span className="sr-only">not in orbit or no record</span> : fmtFine(v)}</td>)}<td className="py-1.5 pl-4 text-right text-muted">{r.note || 'whole year'}</td></tr>
         ))}</tbody>
       </table>
     </div>

@@ -56,11 +56,11 @@ const list = (years: number[]) => { const y = [...years].sort((a, b) => a - b); 
 export function finding(s: Standing | null, date: string | null, noun: string): string | null {
   if (!s || s.others.length < FEWEST_YEARS) return null
   const year = s.focus.year, above = s.above.map((x) => x.year), below = s.below.map((x) => x.year), by = date ? ` by ${date}` : '', only = date ? `By ${date}, only` : 'Only'
-  if (!above.length) return `No other year had as many ${noun}${by} as ${year}.`
-  if (above.length <= 3) return `${only} ${list(above)} had more ${noun} than ${year}.`
-  if (!below.length) return `Every other year had more ${noun}${by} than ${year}.`
-  if (below.length <= 2) return `${only} ${list(below)} had fewer ${noun} than ${year}.`
-  return `${date ? `By ${date}, ` : ''}${year} ranks ${ordinal(above.length + 1)} of ${s.others.length + 1} years for ${noun}.`
+  if (!above.length) return `No other year had as many ${noun}${by} as ${year}`
+  if (above.length <= 3) return `${only} ${list(above)} had more ${noun} than ${year}`
+  if (!below.length) return `Every other year had more ${noun}${by} than ${year}`
+  if (below.length <= 2) return `${only} ${list(below)} had fewer ${noun} than ${year}`
+  return `${date ? `By ${date}, ` : ''}${year} ranks ${ordinal(above.length + 1)} of ${s.others.length + 1} years for ${noun}`
 }
 
 /** Rank of one day among all days with a known value; 1 is the highest. */
@@ -112,23 +112,23 @@ export function median(v: number[]): number {
 export function monthFinding(list: MonthTotal[], year: number, month: number): string | null {
   const own = list.find((m) => m.year === year), others = list.filter((m) => m.year !== year && m.complete), name = MONTHS[month - 1]
   if (!own || !own.known || others.length < FEWEST_YEARS) return null
-  if (others.every((m) => m.total < own.total)) return `No ${name} on record was busier than ${name} ${year}.`
+  if (others.every((m) => m.total < own.total)) return `No ${name} on record was busier than ${name} ${year}`
   const usual = median(others.map((m) => m.total)), k = own.total / usual
   if (!(usual > 0)) return null
-  if (k >= 0.8 && k <= 1.25) return `${name} ${year} was close to a usual ${name}.`
-  if (k > 1) return `${name} ${year} had ${k.toFixed(k < 10 ? 1 : 0)} times the detections of a usual ${name}.`
-  return `${name} ${year} had ${k < 0.01 ? 'less than 1' : Math.round(k * 100)}% of the detections of a usual ${name}.`
+  if (k >= 0.8 && k <= 1.25) return `${name} ${year} was close to a usual ${name}`
+  if (k > 1) return `${name} ${year} had ${k.toFixed(k < 10 ? 1 : 0)} times the detections of a usual ${name}`
+  return `${name} ${year} had ${k < 0.01 ? 'less than 1' : Math.round(k * 100)}% of the detections of a usual ${name}`
 }
 
 /** What the record says about one day; continues a sentence that starts with its date. */
 export function dayFinding(d: { value: number; rank: number; known: number } | null): string {
-  if (!d) return 'has no record in this series.'
+  if (!d) return 'has no record in this series'
   const days = `${d.known.toLocaleString('en-US')} days on record`
-  if (d.value === 0) return 'passed without a detection.'
-  if (d.rank === 1) return `was the busiest of ${days}.`
-  if (d.rank <= 100) return `was the ${ordinal(d.rank)} busiest of ${days}.`
+  if (d.value === 0) return 'passed without a detection'
+  if (d.rank === 1) return `was the busiest of ${days}`
+  if (d.rank <= 100) return `was the ${ordinal(d.rank)} busiest of ${days}`
   const lower = Math.floor((1 - d.rank / d.known) * 100)
-  return lower >= 50 ? `was busier than ${lower}% of the ${days}.` : `was quieter than ${Math.floor(((d.rank - 1) / d.known) * 100)}% of the ${days}.`
+  return lower >= 50 ? `was busier than ${lower}% of the ${days}` : `was quieter than ${Math.floor(((d.rank - 1) / d.known) * 100)}% of the ${days}`
 }
 
 /** Median of the days within a week of the same calendar date in all other years. Null with too few years to call anything usual. */

@@ -1,6 +1,6 @@
 // The result of the test in words. Every sentence takes its numbers from the report, and a failed rule is named, never softened.
 import type { FusionReport, FusionValidation } from '../fusion'
-import { fmtDate, fmtNum } from '../util'
+import { fmtDate, fmtNum, sentence } from '../util'
 
 const NAMES: Record<string, string> = { Terra: 'Terra', Aqua: 'Aqua', SNPP: 'Suomi NPP', N20: 'NOAA-20', N21: 'NOAA-21' }
 export const list = (xs: string[]): string => (xs.length < 2 ? xs[0] ?? '' : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
@@ -15,12 +15,20 @@ export function against(ratio: number): string {
 }
 
 const estimate = (v: FusionValidation) => v.held_out?.fusion_leave_reference_out
-export const closeYears = (v: FusionValidation): [number, number] => { const y = v.rolling_origin?.years ?? []; return [y.filter((x) => x.within_level).length, y.length] }
+/** Years close to Aqua, of the years in which Aqua saw fire at all: without fire there is nothing to divide by. */
+export const closeYears = (v: FusionValidation): [number, number] => { const y = (v.rolling_origin?.years ?? []).filter((x) => x.ratio !== null); return [y.filter((x) => x.within_level).length, y.length] }
+/** "6 of 14 years come close to Aqua", and the same for none, one and all. */
+export function closeTo(close: number, n: number, one: 'year' | 'cell'): string {
+  if (n === 1) return `the one tested ${one} ${close ? 'comes close to' : 'is far from'} Aqua`
+  if (close === n) return `all ${n} ${one}s come close to Aqua`
+  return `${close || 'none'} of ${n} ${one}s ${close < 2 ? 'comes' : 'come'} close to Aqua`
+}
 
 /** The failed rule that says most to a reader, in the order in which people ask: the years, the total, the days with many fires. */
 export function failure(r: FusionReport): string {
   const v = r.validation, failed = new Set(r.gate.checks.filter((c) => !c.passed).map((c) => c.id)), [close, all] = closeYears(v)
-  if (failed.has('roll_share') && all > 0) return `${close === 0 ? 'none' : `only ${close}`} of ${all} years ${close < 2 ? 'comes' : 'come'} close to Aqua`
+  if (failed.has('roll_years') && all > 0) return `Aqua saw fire in only ${all} of ${v.rolling_origin!.years.length} tested years`
+  if (failed.has('roll_share') && all > 0) return `${close > 0 ? 'only ' : ''}${closeTo(close, all, 'year')}`
   const total = estimate(v)?.ratio
   if (failed.has('level') && total != null) return `the others ${against(total).replace('its count', "Aqua's count").replace('it did', 'Aqua did')}`
   const high = v.activity?.high.fusion_leave_reference_out
@@ -30,9 +38,10 @@ export function failure(r: FusionReport): string {
   return failed.has('transitions') ? 'the level jumps when a satellite joins' : 'too few fires to tell'
 }
 
+/** `area` as it reads inside a sentence: "this area", "Central Kalimantan". */
 export function headline(r: FusionReport, area: string): string {
   const ratio = estimate(r.validation)?.ratio
-  if (r.gate.status === 'insufficient' || ratio == null) return `${area} has too few fires to test the shared scale`
+  if (r.gate.status === 'insufficient' || ratio == null) return sentence(`${area} has too few fires to test the shared scale`)
   return r.gate.status === 'passes' ? `Without Aqua, the newer satellites ${against(ratio)}` : `In ${area} the shared scale fails its test: ${failure(r)}`
 }
 

@@ -1,10 +1,10 @@
 // Pushes the chosen scene (day, sensors, filters, area, picture) into the globe or the flat map and reports what came out of it.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useInventory } from '../hooks'
-import { DEFAULT_GRID, loadDay, loadManifest, loadOutlines, loadPasses, warmMonth } from '../record/client'
+import { DEFAULT_GRID, loadBorders, loadDay, loadOutlines, loadPasses, warmMonth } from '../record/client'
 import { passesOn, platformOf } from '../record/format'
 import { EMPTY, INSIDE, TIME_STEPS, applyFilters, joinDays, type Instances, type QualityFilter } from '../record/frame'
 import { PLATFORMS, type Platform } from '../record/orbit'
+import { usePacked } from '../record/usePacked'
 import type { Light } from '../stage/engine'
 import { pictureFor } from '../stage/catalogue'
 import { useApp, type AppState, type FrameMode } from '../state'
@@ -46,6 +46,7 @@ export function useScene(surface: Surface | null, scene: Scene, { active, fly, p
   useSource(active, packed)
   useSky(stage, scene, packed)
   useShape(stage, scene.aoi, fly)
+  useSpot(stage)
   useOverpasses(stage, scene.date, scene.filter.platforms)
   const version = useFires(stage, scene, active)
   useColumns(stage, scene, version)
@@ -53,14 +54,10 @@ export function useScene(surface: Surface | null, scene: Scene, { active, fly, p
 
 /** The packed record is used unless the server says that it holds other data. */
 function useSource(active: boolean, fixed: boolean) {
-  const inv = useInventory().data
-  const [packed, setPacked] = useState<Awaited<ReturnType<typeof loadManifest>> | null | undefined>(undefined)
-  useEffect(() => { loadManifest().then(setPacked, () => setPacked(null)) }, [])
+  const manifest = usePacked(fixed)
   useEffect(() => {
-    if (!active || packed === undefined) return
-    const same = packed !== null && (fixed || !inv || (inv.dataset_revision === packed.dataset_revision && inv.observations_total === packed.detections && inv.date_range?.join() === `${packed.start},${packed.end}`))
-    useGlobe.getState().set({ manifest: same ? packed : null, source: same ? 'pack' : 'api', ready: true })
-  }, [active, packed, inv, fixed])
+    if (active && manifest !== undefined) useGlobe.getState().set({ manifest, source: manifest ? 'pack' : 'api', ready: true })
+  }, [active, manifest])
 }
 
 /** Daily picture and light. While dates fly by, only the coarse overview follows; tiles come when the date rests. */
@@ -88,14 +85,14 @@ function useShape(stage: Surface | null, aoi: string, fly: boolean) {
   useEffect(() => {
     if (!stage || !ready) return
     let stale = false
-    Promise.all([resolveArea(aoi, manifest), loadOutlines().catch(() => [])]).then(([shape, outlines]) => {
+    Promise.all([resolveArea(aoi, manifest), loadOutlines().catch(() => []), loadBorders().catch(() => [])]).then(([shape, outlines, borders]) => {
       if (stale) return
       useGlobe.getState().set({ shape })
-      const rings = (keep: (kind: string, id: string) => boolean) => outlines.filter((o) => keep(o.kind, o.id)).flatMap((o) => o.rings)
-      stage.setOutlines(rings((kind) => kind === 'province'), rings((_, id) => id === 'indonesia'), aoi === 'region:indonesia' ? [] : shape.rings)
+      stage.setOutlines(borders, outlines.find((o) => o.id === 'indonesia')?.rings ?? [], aoi === 'region:indonesia' ? [] : shape.rings)
       const opening = first.current, came = at.current, asked = poseFrom(useApp.getState().camera)
       first.current = false
       at.current = fly ? aoi : null
+      if (came !== null && came !== aoi) useGlobe.getState().set({ spot: null }) // another area was chosen: the visit is over
       if (!fly) return
       // the place in the address counts, also after a visit to another page or to the flat map; a newly chosen area is shown whole
       if (asked && (came === null || came === aoi)) stage.visit(asked, opening ? 0 : undefined)
@@ -103,6 +100,11 @@ function useShape(stage: Surface | null, aoi: string, fly: boolean) {
     }).catch((e: unknown) => { if (!stale) useGlobe.getState().set({ error: `This area cannot be shown: ${(e as Error).message}` }) })
     return () => { stale = true }
   }, [stage, aoi, manifest, ready, fly])
+}
+
+function useSpot(stage: Surface | null) {
+  const spot = useGlobe((s) => s.spot)
+  useEffect(() => { stage?.setSpot(spot ? [spot] : []) }, [stage, spot])
 }
 
 export function poseFrom(text: string) {

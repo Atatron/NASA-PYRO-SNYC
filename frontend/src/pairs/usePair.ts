@@ -18,6 +18,7 @@ export interface PairAnswer {
   days: [ISODate, ISODate] | null // the days a run with these settings would use
   query: string // the request of the result on screen, for downloads and single days
   start: () => void
+  retry?: () => void // asks again after a failure
 }
 
 const isDefaultPair = (h: PairState) => (Object.keys(PAIR_DEFAULT) as (keyof typeof PAIR_DEFAULT)[]).every((k) => h[k] === PAIR_DEFAULT[k])
@@ -54,5 +55,5 @@ export function usePair(): PairAnswer {
   const start = () => h.set({ run: wanted })
   if (active === 'packed') return { ...packed, running: !packed.data && !packed.error, stale: wanted !== 'packed', days, query: wanted === 'packed' ? params : '', start }
   const error = run.error ?? daily.error, data = run.data && daily.data ? { run: run.data, errors: errors.data ?? null, daily: daily.data } : null
-  return { data: data as PairTest | null, error, running: !!q && !data && !error, stale: !!q && q !== wanted, days, query: q ?? '', start }
+  return { data: data as PairTest | null, error, retry: run.error ? run.retry : daily.retry, running: !!q && !data && !error, stale: !!q && q !== wanted, days, query: q ?? '', start }
 }

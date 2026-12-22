@@ -100,11 +100,12 @@ export function drawCells(ctx: CanvasRenderingContext2D, f: Frame, cells: readon
 /** Rings of [lon, lat, …] as shares of the world map, so that a redraw only scales them. */
 export const onMercator = (rings: readonly (readonly number[])[]): Float64Array[] => rings.map((r) => Float64Array.from(r, (v, i) => (i % 2 ? mercatorY(v) : mercatorX(v))))
 
+/** Closed rings and open lines, such as the borders between provinces. */
 export function drawRings(ctx: CanvasRenderingContext2D, f: Frame, rings: readonly Float64Array[], colour: string, width: number): void {
   ctx.beginPath()
   for (const r of rings) {
     for (let i = 0; i < r.length; i += 2) { const x = r[i] * f.scale - f.x, y = r[i + 1] * f.scale - f.y; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y) }
-    ctx.closePath()
+    if (r[0] === r[r.length - 2] && r[1] === r[r.length - 1]) ctx.closePath()
   }
   ctx.strokeStyle = colour
   ctx.lineWidth = width

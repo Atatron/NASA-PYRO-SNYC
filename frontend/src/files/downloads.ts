@@ -1,4 +1,5 @@
 // Every file that can be taken along, described once for the Export menu and for the page about files.
+import { squareOf } from '../insights'
 import { filterParams, frameWindow, type AppState } from '../state'
 import { fmtDate } from '../util'
 
@@ -19,7 +20,7 @@ export function viewFiles(s: AppState): Download[] {
 
 /** Results of the analysis pages, worked out over the whole record of the area. */
 export function resultFiles(s: AppState): Download[] {
-  const [start, end] = s.dataRange ?? [s.start, s.end], q = filterParams({ ...s, start, end }).toString()
+  const [start, end] = s.dataRange ?? [s.start, s.end], q = filterParams({ ...s, start, end, grid: squareOf(s.aoi) }).toString() // the squares of the map on the page, not those of the globe
   return [
     { id: 'insights', name: 'Seasons and critical periods', what: 'Usual course of a year, critical periods, all years and the cells that burn again', format: 'CSV and JSON in a ZIP', href: `/api/export/insights.zip?${q}&series=FUSED` },
     { id: 'places', name: 'Places that burn again', what: 'The 200 cells with fires in the most years', format: 'KML', href: `/api/export/hotspots.kml?${q}&series=FUSED&top=200` },

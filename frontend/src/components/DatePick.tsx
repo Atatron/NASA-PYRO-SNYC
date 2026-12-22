@@ -6,7 +6,7 @@ import { Icon } from './ui'
 
 /** `after`: both arrows follow the date, so that a date at the start of a headline keeps its left edge. */
 export function DatePick({ size = 'text-[21px]', testid = 'date-input', className, after }: { size?: string; testid?: string; className?: string; after?: boolean }) {
-  const s = useApp(), lo = s.dataRange?.[0] ?? '2000-11-01', hi = s.dataRange?.[1] ?? '2026-11-14', step = 'flex h-9 w-8 items-center justify-center hover:bg-hover active:bg-line disabled:opacity-35 max-lg:h-11 max-lg:w-10'
+  const s = useApp(), lo = s.dataRange?.[0] ?? '2000-11-01', hi = s.dataRange?.[1] ?? '2026-11-14', step = 'step flex h-9 w-8 items-center justify-center hover:bg-hover active:bg-line disabled:opacity-35 max-lg:h-11 max-lg:w-10'
   const back = <button type="button" className={cls(step, !after && '-ml-2')} aria-label="Previous day" disabled={s.date <= lo} onClick={() => s.goTo(addDays(s.date, -1))}><Icon name="prev" className="h-5 w-5" /></button>
   return (
     <span className={cls('inline-flex items-center', className)}>

@@ -9,6 +9,7 @@ import { PLATFORMS } from '../record/orbit'
 import { longDate, usualFor, weekdayName } from '../record/seasons'
 import type { RecordSeries } from '../record/usePacked'
 import { SENSOR_NAME } from '../stage/colours'
+import { PageLink } from '../components/PageLink'
 import { useApp } from '../state'
 import { SERIES_COLOR } from '../theme'
 import { diffDays, fmtNum } from '../util'
@@ -25,7 +26,7 @@ export function DayFacts({ rec, flag }: { rec: RecordSeries; flag?: string }) {
       {usual && <p className="mt-4 text-sm leading-relaxed">Usual for this date: <b className="num">{amount(usual.median, s.metric)}</b>{times !== null && (times >= 1.25 || times < 0.8) && <>, so this day had {times >= 1.25 ? <>{fmtNum(times, times < 10 ? 1 : 0)} times that</> : <>{fmtNum(times * 100)}% of it</>}</>}. <span className="text-muted">Median of the days within a week of the date in {usual.years} other years.</span></p>}
       {flag && <p className="mt-4 flex gap-2 text-sm leading-relaxed"><Icon name="flag" className="mt-1 h-3.5 w-3.5 shrink-0 text-flag" /><span><b>Part of a period of elevated activity.</b> <span className="text-muted">{flag}</span></span></p>}
       {rec.packed && <BySatellite />}
-      <button type="button" className="btn mt-5" onClick={() => s.set({ page: 'explore', surface: 'globe', frameMode: 1 })}>See this day on the globe</button>
+      <PageLink className="btn mt-5" to={{ page: 'explore', surface: 'globe', frameMode: 1 }}>See this day on the globe</PageLink>
       <BySensor />
     </div>
   )

@@ -1,5 +1,6 @@
 // What the chosen series is, and for the harmonized one whether it passed its tests in this area. Shown on every page that uses it.
 import { useApi } from '../api'
+import { PageLink } from '../components/PageLink'
 import type { FusionSeries, FusionStatus } from '../fusion'
 import { useFilterQS } from '../hooks'
 import { useApp } from '../state'
@@ -24,13 +25,13 @@ export function useStatus(series: string, rec: Pick<RecordSeries, 'packed' | 'ma
 }
 
 export function SeriesNote({ series, rec }: { series: string; rec: Pick<RecordSeries, 'packed' | 'manifest'> }) {
-  const set = useApp((s) => s.set), { status, source } = useStatus(series, rec)
+  const { status, source } = useStatus(series, rec)
   if (series !== 'FUSED') return <>{KIND[series]}</>
   return (
     <span data-testid="fusion-banner">
       Harmonized: the count of every eligible satellite, put on the scale of MODIS on Aqua and averaged.{' '}
       {status && <span data-testid="fusion-banner-status" data-status={status} className={status === 'passes' ? 'text-ink' : 'text-[var(--c-warn-ink)]'}>{STATUS_SAYS[status]}</span>}{source && ` Coefficients: ${source}.`}{' '}
-      <button type="button" className="link text-ink" onClick={() => set({ page: 'harmonization' })}>How it was tested</button>
+      <PageLink className="link text-ink" to={{ page: 'harmonization' }}>How it was tested</PageLink>
     </span>
   )
 }

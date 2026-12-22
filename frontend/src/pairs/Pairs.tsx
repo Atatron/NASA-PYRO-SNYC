@@ -23,7 +23,7 @@ export function Pairs({ area }: { area: string }) {
         lead="An event is everything one satellite reports in one cell during one pass. FIRMS lists only what was detected, so for most events nobody can tell whether the other satellite looked and saw nothing, or did not look."
         notes={p.data && <><p>{plain(p.data.run.stage2.matching_rule)}</p><p>{plain(p.data.run.stage2.coverage_verification.note)}</p></>}>
         <Settings p={p} area={area} />
-        {p.error && <div className="mt-5"><ErrorNote msg={`The comparison could not be finished: ${p.error}. A smaller area or fewer days need less time.`} /></div>}
+        {p.error && <div className="mt-5"><ErrorNote msg={`The comparison could not be finished: ${p.error}`} retry={p.retry} /></div>}
         {p.data && <Events d={p.data} />}
       </Sheet>
       {p.data && <Results p={p} d={p.data} />}
@@ -39,7 +39,7 @@ function names(d: PairTest): { modis: string; viirs: string } {
 function Events({ d }: { d: PairTest }) {
   const s = d.run.stage2, missing = s.platforms_missing
   return (
-    <div className="mt-8 grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
+    <div className="mt-8 grid gap-x-14 gap-y-8 wide:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="min-w-0"><Matched s={s} {...names(d)} />{missing.length > 0 && <p className="mt-3 text-sm text-[var(--c-warn-ink)]">No detection of {missing.join(', ')} in these days.</p>}</div>
       <Apart s={s} />
     </div>
@@ -82,7 +82,7 @@ function Results({ p, d }: { p: PairAnswer; d: PairTest }) {
       </Sheet>
 
       {p.query && p.days && (
-        <Sheet testid="single-days" title="One day on the map" lead="What each sensor counted in every cell, and where the two met." actions={!oneDay && <button type="button" className="btn" data-testid="show-day" onClick={() => setOneDay(true)}>Show a day</button>}>
+        <Sheet testid="single-days" title="One day on the map" lead="What each sensor counted in every cell, and where the two met." screenOnly={!oneDay} actions={!oneDay && <button type="button" className="btn" data-testid="show-day" onClick={() => setOneDay(true)}>Show a day</button>}>
           {oneDay && <DayMap query={p.query} days={p.days} />}
         </Sheet>
       )}

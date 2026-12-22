@@ -33,6 +33,8 @@ interface GlobeState {
   hit: FireHit | null
   cell: CellPick | null
   hover: { x: number; y: number; hit: FireHit | null; cell: CellPick | null } | null
+  /** A square that another page asked to see, as a closed ring [lon, lat, ...]. Drawn until the area changes. */
+  spot: number[] | null
   /** Radius in km of the next circle to analyse. */
   radius: number
   set: (p: Partial<Omit<GlobeState, 'set'>>) => void
@@ -40,6 +42,6 @@ interface GlobeState {
 
 export const useGlobe = create<GlobeState>((set) => ({
   minute: null, playing: false, ready: false, reach: 0.95, manifest: null, source: 'pack', counts: null, bins: null, passes: {}, shape: null, columns: null, picture: null,
-  imagery: { wanted: 0, ready: 0, missing: 0 }, loading: true, error: null, hit: null, cell: null, hover: null, radius: 100,
+  imagery: { wanted: 0, ready: 0, missing: 0 }, loading: true, error: null, hit: null, cell: null, hover: null, spot: null, radius: 100,
   set: (p) => set(p),
 }))

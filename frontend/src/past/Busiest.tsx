@@ -4,7 +4,7 @@ import { span } from '../atlas/words'
 import { busiest, type Peak } from '../record/spans'
 import { useApp } from '../state'
 import { rampColor } from '../theme'
-import { MONTHS, fmtNum } from '../util'
+import { MONTHS, fmtFine } from '../util'
 
 const SHOWN = 8
 
@@ -18,15 +18,15 @@ export function Busiest({ top, last }: { top: ReturnType<typeof busiest>; last: 
     { name: 'Months', peaks: top.months, says: (p) => `${MONTHS[Number(p.start.slice(5, 7)) - 1]} ${p.start.slice(0, 4)}`, open: (p) => { s.goTo(p.start); s.set({ page: 'calendar', calendarScale: 'month' }) }, where: 'in the calendar' },
   ]
   return (
-    <div className="grid gap-x-14 gap-y-8 lg:grid-cols-3" data-testid="busiest">
+    <div className="grid gap-x-14 gap-y-8 wide:grid-cols-3" data-testid="busiest">
       {lists.map((l) => (
         <div key={l.name}>
           <h3 className="border-b border-edge pb-2 text-[13px] text-muted">{l.name}</h3>
           <ol>
             {l.peaks.map((p) => (
               <li key={p.start} className="relative border-b border-line">
-                <button type="button" className="flex w-full items-baseline justify-between gap-3 py-2 text-left hover:bg-hover max-md:min-h-11" onClick={() => l.open(p)} aria-label={`${l.says(p)}: ${fmtNum(p.total)}. Show ${l.where}`}>
-                  <span className="text-sm">{l.says(p)}{p.known < p.days && <span className="text-muted">, {p.known} of {p.days} days known</span>}</span><span className="num text-sm font-bold">{fmtNum(p.total)}</span>
+                <button type="button" className="flex w-full items-baseline justify-between gap-3 py-2 text-left hover:bg-hover max-md:min-h-11" onClick={() => l.open(p)} aria-label={`${l.says(p)}: ${fmtFine(p.total)}. Show ${l.where}`}>
+                  <span className="text-sm">{l.says(p)}{p.known < p.days && <span className="text-muted">, {p.known} of {p.days} days known</span>}</span><span className="num text-sm font-bold">{fmtFine(p.total)}</span>
                 </button>
                 <span aria-hidden className="absolute -bottom-px left-0 h-0.5" style={{ width: `${(p.total / l.peaks[0].total) * 100}%`, background: rampColor(p.total, l.peaks[0].total) }} />
               </li>

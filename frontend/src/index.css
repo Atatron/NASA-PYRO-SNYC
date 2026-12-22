@@ -7,11 +7,23 @@
   @media (orientation: landscape) and (40rem <= width < 64rem) { @slot; }
 }
 @custom-variant short (@media (height < 46rem));
+/* Two columns: on wide screens, and on paper, whose width the browser does not tell before it has laid out the page. */
+@custom-variant wide {
+  @media (width >= 64rem) { @slot; }
+  @media print { @slot; }
+}
 
 @theme {
   --font-sans: "B612", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "B612 Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-display: "Archivo", "B612", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+  --radius-xl: 3px;
+}
+/* inline: a class asks for the token where it is used. Otherwise a light sheet inside the dark theme would inherit dark colours. */
+@theme inline {
   --color-bg: var(--c-bg);
   --color-panel: var(--c-panel);
   --color-raised: var(--c-raised);
@@ -24,10 +36,6 @@
   --color-hover: var(--c-hover);
   --color-edge: var(--c-edge);
   --color-good: var(--c-good);
-  --radius-sm: 2px;
-  --radius-md: 2px;
-  --radius-lg: 3px;
-  --radius-xl: 3px;
 }
 
 /* Dark is the default because the subject is: the Earth from orbit, and fires that glow. The light theme serves long
@@ -49,22 +57,25 @@
   --c-warn-bg: #fdf0d5;
   color-scheme: light;
 }
-.dark {
-  --c-bg: #05070a;
-  --c-panel: #0e1115;
-  --c-raised: #161a1f;
-  --c-ink: #f2f0ec;
-  --c-muted: #a5a39d;
-  --c-line: #262b31;
-  --c-edge: #6b7178;
-  --c-soft: #171b20;
-  --c-hover: #20252b;
-  --c-seg: #171b20;
-  --c-flag: #ff7466;
-  --c-good: #58c98a;
-  --c-warn-ink: #f5cf8b;
-  --c-warn-bg: #2a200c;
-  color-scheme: dark;
+/* paper is white, also when the screen is dark */
+@media not print {
+  .dark {
+    --c-bg: #05070a;
+    --c-panel: #0e1115;
+    --c-raised: #161a1f;
+    --c-ink: #f2f0ec;
+    --c-muted: #a5a39d;
+    --c-line: #262b31;
+    --c-edge: #6b7178;
+    --c-soft: #171b20;
+    --c-hover: #20252b;
+    --c-seg: #171b20;
+    --c-flag: #ff7466;
+    --c-good: #58c98a;
+    --c-warn-ink: #f5cf8b;
+    --c-warn-bg: #2a200c;
+    color-scheme: dark;
+  }
 }
 
 @layer base {
@@ -81,6 +92,8 @@
 .num { font-variant-numeric: tabular-nums; }
 /* Archivo at its expanded width: the wide capitals of spacecraft lettering, for place names, dates and headlines */
 .display { font-family: var(--font-display); font-stretch: 118%; font-weight: 620; letter-spacing: -.018em; line-height: 1.02; }
+/* An area name that is too long for one line of the globe panel. A longer one still ends in dots. */
+.display.two-lines { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; text-wrap: balance; line-height: 1.12; }
 
 @layer components {
 .panel { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--radius-lg); }
@@ -119,12 +132,12 @@ textarea.field { height: auto; padding: .375rem .625rem; }
 .pick:has(:focus-visible) { outline: 2px solid var(--c-ink); outline-offset: 1px; }
 /* Views of one workspace: a line of links, the open one underlined */
 .views { display: flex; flex-wrap: wrap; gap: 0 1.75rem; }
-.views > button { position: relative; padding: .5rem 0; font-size: .9375rem; color: var(--c-muted); transition: color .12s; }
-.views > button::after { content: ""; position: absolute; inset: auto 0 .2rem; height: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .18s ease-out; }
-.views > button:hover { color: var(--c-ink); }
-.views > button:hover::after, .views > button[aria-current="true"]::after { transform: scaleX(1); }
-.views > button[aria-current="true"] { color: var(--c-ink); }
-.views > button:active { opacity: .7; }
+.views > a { position: relative; padding: .5rem 0; font-size: .9375rem; color: var(--c-muted); transition: color .12s; }
+.views > a::after { content: ""; position: absolute; inset: auto 0 .2rem; height: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .18s ease-out; }
+.views > a:hover { color: var(--c-ink); }
+.views > a:hover::after, .views > a[aria-current]::after { transform: scaleX(1); }
+.views > a[aria-current] { color: var(--c-ink); }
+.views > a:active { opacity: .7; }
 .chip { display: inline-flex; align-items: center; gap: .3rem; border-radius: var(--radius-md); padding: .1rem .4rem; font-size: .75rem; }
 .note-warn { background: var(--c-warn-bg); color: var(--c-warn-ink); }
 .link { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
@@ -143,10 +156,14 @@ textarea.field { height: auto; padding: .375rem .625rem; }
   content: ""; position: absolute; z-index: -1; inset: -7rem auto -7rem -2rem; width: calc(100vw + 2rem); pointer-events: none;
   background: linear-gradient(to bottom, transparent, rgb(5 7 10 / .8) 7rem, rgb(5 7 10 / .9) 10rem, rgb(5 7 10 / .9) calc(100% - 7rem), transparent);
 }
-@media (width >= 64rem), (orientation: landscape) and (width >= 40rem) { .words::before { display: none; } }
+@media (width >= 64rem), (orientation: landscape) and (width >= 40rem) {
+  .words::before { display: none; }
+  /* the paragraph of the title stands over the city lights: only what lies behind it is dimmed */
+  .words.over::before { display: block; inset: -6rem -8rem -5rem; width: auto; background: radial-gradient(closest-side, rgb(5 7 10 / .86), rgb(5 7 10 / .7) 55%, transparent); }
+}
 
 @media (pointer: coarse) {
-  .btn, .field, .pick, .views > button { min-height: 2.75rem; }
+  .btn, .field, .pick, .views > a { min-height: 2.75rem; }
   .seg > button { min-height: 2.625rem; }
 }
 
@@ -183,17 +200,37 @@ table.data th { text-align: left; font-weight: 700; color: var(--c-muted); borde
 table.data td { border-bottom: 1px solid var(--c-line); padding: .35rem .5rem; }
 table.data th.text-right { text-align: right; }
 
-/* AOI Insights briefing (v1.3): printed alone, on white, A4 friendly */
+/* The briefing: one white sheet on the screen, one page of A4 on paper */
 .briefing-sheet { background: #fff; color: #0b0d10; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .briefing-sheet h2 { font-size: .95rem; font-weight: 700; margin: .9rem 0 .3rem; }
 .briefing-sheet table.data th, .briefing-sheet table.data td { color: #0b0d10; border-color: #cfd3d8; }
 @media print {
-  @page { size: A4; margin: 14mm; }
-  body.printing-briefing #root { display: none !important; }
-  body.printing-briefing .briefing-overlay { display: block !important; position: static !important; inset: auto !important; background: #fff !important; overflow: visible !important; }
-  body.printing-briefing .briefing-overlay .no-print { display: none !important; }
-  body.printing-briefing .briefing-sheet { box-shadow: none !important; border: 0 !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
-  body.printing-briefing .briefing-sheet section { break-inside: avoid; }
+  /* a page: on its side and scaled to the sheet (src/print.ts), because its figures keep the pixels they were drawn with */
+  @page { size: A4 landscape; margin: 12mm; }
+  :root { --c-bg: #fff; }
+  html, body, #root, #root > div { height: auto; }
+  body { background: none; }
+  #root > div { display: block; }
+  #root > div > :not(main, .print-head), .no-print { display: none !important; }
+  main { overflow: visible !important; zoom: var(--print-scale, 1); }
+  .page-frame, .print-head > div { max-width: none !important; padding-left: 0 !important; padding-right: 0 !important; }
+  .print-head { border: 0 !important; background: none !important; }
+  .print-head .pick { padding-left: 0; }
+  .print-head .pick > svg, main .pick-word > svg, main .btn, main .seg, main .field, main .step, main details:not([open]) { display: none !important; }
+  main h2, main h3 { break-after: avoid; }
+  main .pick-word { border: 0; }
+  main .held { min-height: 0 !important; }
+  main section, main svg, main canvas, main tr, main li { break-inside: avoid; }
+  /* an open briefing is printed alone */
+  body:has(> .briefing-overlay) > #root { display: none !important; }
+  @page briefing { size: A4 portrait; margin: 12mm 14mm; }
+  .briefing-overlay { page: briefing; position: static !important; padding: 0 !important; background: none !important; overflow: visible !important; }
+  .briefing-sheet { max-width: none !important; margin: 0 !important; padding: 0 !important; font-size: 12px !important; line-height: 1.5 !important; }
+  .briefing-sheet h1 { font-size: 1.5rem !important; }
+  .briefing-sheet h2 { margin-top: .75rem !important; }
+  .briefing-sheet section { break-inside: avoid; }
+  .briefing-sheet .figure { height: auto !important; }
+  .briefing-sheet .figure svg { width: 100%; height: auto; }
 }
 /* compact tables */
 table.data.compact th, table.data.compact td { padding-left: .3rem; padding-right: .3rem; }

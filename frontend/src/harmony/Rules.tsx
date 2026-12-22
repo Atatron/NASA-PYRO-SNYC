@@ -7,7 +7,7 @@ const NAME: Record<string, string> = { SNPP: 'Suomi NPP', N20: 'NOAA-20', N21: '
 export const spell = (text: string): string => plain(text)
   .replace(/a fused estimate/g, 'an estimate').replace(/fused estimate/g, 'estimate').replace(/rolling-origin year/g, 'tested year').replace(/Held-out daily MAE and RMSE/, 'MAE and RMSE per test day').replace(/Held-out/g, 'Test').replace(/held-out/g, 'test')
   .replace(/Σ (?:fused|estimate) \/ Σ (Aqua|MODIS) = ([\d.]+)/g, '$2 times the $1 total')
-  .replace(/\b(SNPP|N20|N21)\b/g, (k) => NAME[k]).replace(/([\d.])×/g, '$1 times').replace(/\s*≥\s*/g, ' at least ').replace(/\|MBE\|/g, 'mean bias').replace(/(\d) %/g, '$1%').replace(/ \(docs\/[^)]*\)/g, '')
+  .replace(/\b(SNPP|N20|N21)\b/g, (k) => NAME[k]).replace(/([\d.])×/g, '$1 times').replace(/\s*≥\s*/g, ' at least ').replace(/\|MBE\|/g, 'mean bias').replace(/(\d) %/g, '$1%').replace(/ \(docs\/[^)]*\)/g, '').replace(/(?<![\d.,])1 (year|day|month|cell)s\b/g, '1 $1')
 
 export function Rules({ checks, testid }: { checks: Check[]; testid?: string }) {
   return (

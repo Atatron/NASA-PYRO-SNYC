@@ -29,7 +29,7 @@ export function Settings({ p, area }: { p: PairAnswer; area: string }) {
       </p>
       <div className="mt-4 flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted" aria-live="polite">
         {!p.days ? <span>These two have no days in common in this range.</span>
-          : p.running ? <Loading label="The server compares every detection of both satellites. This takes up to a minute." />
+          : p.running ? <Loading label="The server compares every detection of both satellites" />
             : ask ? <><button type="button" className="btn btn-primary" data-testid="pair-run" onClick={p.start}>Run this comparison</button><span className="max-w-[60ch]">{area}, {fmtDate(p.days[0])} to {fmtDate(p.days[1])}. {p.data ? 'The result below belongs to other settings.' : 'It takes up to a minute.'}</span></>
               : <><span>{area}, {fmtDate(p.days[0])} to {fmtDate(p.days[1])}</span>{p.query && <a className="link text-ink" data-testid="pair-zip" href={`/api/export/harmonization.zip?${p.query}`}>Report and pairs (ZIP)</a>}</>}
       </div>

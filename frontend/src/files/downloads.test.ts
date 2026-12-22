@@ -14,6 +14,10 @@ describe('files of a view', () => {
     expect(area.href).toBe('/api/export/aoi.geojson?aoi=region%3Akalimantan')
   })
   it('offer no boundary while no area is chosen', () => expect(viewFiles({ ...state, aoi: 'none' }).find((f) => f.id === 'area')!.href).toBeNull())
+  it('count places that burn again in the squares of the page, however fine the map is', () => {
+    const squares = (aoi: string) => resultFiles({ ...state, aoi, grid: 0.01 }).map((f) => params(f.href).get('grid'))
+    expect([squares('region:indonesia'), squares('region:prov-id-ss')]).toEqual([['0.25', '0.25', '0.25'], ['0.1', '0.1', '0.1']])
+  })
   it('use the whole record for results, whatever days are on screen', () => {
     const [insights] = resultFiles({ ...state, dataRange: ['2000-11-01', '2026-11-14'], start: '2026-01-01', end: '2026-02-01' })
     expect([params(insights.href).get('start'), params(insights.href).get('end'), params(insights.href).get('series')]).toEqual(['2000-11-01', '2026-11-14', 'FUSED'])

@@ -3,10 +3,12 @@
 import type { ObsRecord, Observations } from '../api'
 import type { AreaTest, PairTest } from '../fusion'
 import { getJSON } from '../api'
+import type { Finished } from './answers'
 import { decodeDaily, decodePasses, decodePulse, gunzip, type DailyTotals, type DayColumns, type Manifest, type PassTable, type Pulse } from './format'
 import type { ClimateTable } from './climate'
 import { toInstances, type Instances } from './frame'
 import { PLATFORMS, type Platform } from './orbit'
+import { decodeRing, sharedBorders } from './outlines'
 import type { Reply, Request } from './worker'
 
 export const RECORD_BASE = '/record/'
@@ -34,26 +36,33 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
 export const loadManifest = once(async () => (await file('manifest.json')).json() as Promise<Manifest>)
 export const loadPasses = once(async (): Promise<PassTable> => decodePasses(await packed('passes.bin'), PLATFORMS))
 export const loadPulse = once(async (): Promise<Pulse> => { const m = await loadManifest(); return decodePulse(await packed('pulse.bin'), m.pulse) })
-export const loadOutlines = once(async () => ((await (await file('regions.json', (await loadManifest()).build)).json()) as { regions: Outline[] }).regions)
+export const loadOutlines = once(async (): Promise<Outline[]> => {
+  const pack = (await (await file('regions.json', (await loadManifest()).build)).json()) as { per_degree: number; regions: Outline[] }
+  return pack.regions.map((r) => ({ ...r, rings: r.rings.map((ring) => decodeRing(ring, pack.per_degree)) }))
+})
+/** Borders between provinces, each as one line. Coasts are drawn from the outline of the country. */
+export const loadBorders = once(async () => sharedBorders((await loadOutlines()).filter((o) => o.kind === 'province').map((o) => o.rings)))
 
 export const loadClimate = once(async () => (await (await file('climate.json', (await loadManifest()).build)).json()) as ClimateTable)
 
-const daily = new Map<string, () => Promise<DailyTotals>>()
-export function loadDaily(region: string): Promise<DailyTotals> {
-  let f = daily.get(region)
-  if (!f) { f = once(async () => { const m = await loadManifest(); return decodeDaily(await packed(`daily/${region}.bin`), m.platforms) }); daily.set(region, f) }
-  return f()
+/** `once` for every area. */
+function perArea<T>(load: (region: string) => Promise<T>): (region: string) => Promise<T> {
+  const kept = new Map<string, () => Promise<T>>()
+  return (region) => {
+    if (!kept.has(region)) kept.set(region, once(() => load(region)))
+    return kept.get(region)!()
+  }
 }
 
-// ---- finished tests of the harmonized scale, as the server answers them
+export const loadDaily = perArea(async (region): Promise<DailyTotals> => { const m = await loadManifest(); return decodeDaily(await packed(`daily/${region}.bin`), m.platforms) })
+
+// ---- finished tests of the harmonized scale and answers for the pages, in the words of the server
 const packedJson = async <T,>(path: string) => JSON.parse(new TextDecoder().decode(await packed(path))) as T
-const tests = new Map<string, () => Promise<AreaTest>>()
-export function loadTest(region: string): Promise<AreaTest> {
-  let f = tests.get(region)
-  if (!f) { f = once(() => packedJson<AreaTest>(`tests/${region}.bin`)); tests.set(region, f) }
-  return f()
-}
-/** The comparison of Suomi NPP with Aqua over Indonesia, worked out in advance: the server needs up to a minute for it. */
+export const loadTest = perArea((region) => packedJson<AreaTest>(`tests/${region}.bin`))
+export const loadAnswers = perArea((region) => packedJson<Finished[]>(`answers/${region}.bin`))
+export const loadHistory = perArea((region) => packedJson<Finished[]>(`history/${region}.bin`))
+export const loadCounts = perArea((region) => packedJson<Finished[]>(`counts/${region}.bin`))
+/** The comparison of Suomi NPP with Aqua over Indonesia, worked out in advance, so that the page can open with a result. */
 export const loadPair = once(() => packedJson<PairTest>('tests/pair.bin'))
 
 // ---- detections per day, decoded in a worker

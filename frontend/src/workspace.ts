@@ -24,12 +24,12 @@ export function workspaceOf(p: Page): WorkspaceId {
 
 /** What changes when a workspace is opened: the calendar starts on the harmonized series, any sensor can be chosen there. */
 export function openWorkspace(w: (typeof WORKSPACES)[number]): Partial<AppState> {
-  return { page: w.page, ...(w.id === 'calendar' ? { series: 'FUSED', metric: 'detections' as const } : {}) }
+  return { page: w.page, ...(w.id === 'explore' ? { surface: 'globe' as const } : w.id === 'calendar' ? { series: 'FUSED', metric: 'detections' as const } : {}) }
 }
 
 export type OwnAreaStep = 'choose' | 'Rectangle' | 'Polygon'
 
-interface ViewState {
+export interface ViewState {
   insView: 'tracker' | 'climate' // page=insights shows the season tracker or the climate (ENSO / IOD) view
   year: number | null // the year that Insights is about; null: the last one of the record
   wbView: 'series' | 'records' // page=workbench shows the satellites side by side or the source records
@@ -39,11 +39,20 @@ interface ViewState {
   set: (p: Partial<Omit<ViewState, 'set'>>) => void
 }
 
+/** The part of a page that is open, as links name it. The first part of every page has no name. */
+export function partOf(page: Page, v: Pick<ViewState, 'insView' | 'wbView' | 'metView'>): string | null {
+  if (page === 'insights') return v.insView === 'climate' ? 'oceans' : null
+  if (page === 'workbench') return v.wbView === 'records' ? 'records' : null
+  return page === 'data' && v.metView === 'files' ? 'files' : null
+}
+
+export function readView(hash: string): Pick<ViewState, 'insView' | 'wbView' | 'metView' | 'year'> {
+  const h = new URLSearchParams(hash.replace(/^#/, '')), part = h.get('part'), year = h.get('year') ?? ''
+  return { insView: part === 'oceans' ? 'climate' : 'tracker', wbView: part === 'records' ? 'records' : 'series', metView: part === 'files' ? 'files' : 'method', year: /^20\d\d$/.test(year) ? Number(year) : null }
+}
+
 export const useView = create<ViewState>((set) => ({
-  insView: 'tracker',
-  year: null,
-  wbView: 'series',
-  metView: 'method',
+  ...readView(typeof window === 'undefined' ? '' : window.location.hash),
   noGlobe: null,
   ownArea: null,
   set: (p) => set(p),

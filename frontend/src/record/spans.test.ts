@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, diffDays } from '../util'
-import { busiest, extremes, monthSums, pair, pairSays } from './spans'
+import { busiest, extremes, monthSums, pair, pairSentence } from './spans'
 
 const START = '2019-12-30'
 const make = (end: string, f: (d: string) => number) => Float32Array.from({ length: diffDays(START, end) + 1 }, (_, i) => f(addDays(START, i)))
@@ -35,12 +35,18 @@ describe('two years on the same dates', () => {
 })
 
 describe('the sentence between two years', () => {
-  it('says how many times', () => expect(pairSays(150, 10)).toBe('had 15 times the'))
-  it('keeps one decimal below ten', () => expect(pairSays(53, 10)).toBe('had 5.3 times the'))
-  it('uses percent near one', () => { expect(pairSays(130, 100)).toBe('had 30% more'); expect(pairSays(70, 100)).toBe('had 30% fewer') })
-  it('says about as many', () => expect(pairSays(102, 100)).toBe('had about as many'))
-  it('turns small shares round', () => expect(pairSays(10, 150)).toBe('had 7% of the'))
-  it('knows zero', () => { expect(pairSays(5, 0)).toBe('had 5, and there were none of the'); expect(pairSays(0, 5)).toBe('had none of the') })
+  const says = (a: number, b: number) => { const [x, y, z] = pairSentence(a, b, 'MODIS detections'); return `${x}2015${y}2022${z}` }
+  it('says how many times', () => expect(says(150, 10)).toBe('2015 had 15 times the MODIS detections of 2022'))
+  it('keeps one decimal below ten', () => expect(says(53, 10)).toBe('2015 had 5.3 times the MODIS detections of 2022'))
+  it('uses percent near one', () => { expect(says(130, 100)).toBe('2015 had 30% more MODIS detections than 2022'); expect(says(70, 100)).toBe('2015 had 30% fewer MODIS detections than 2022') })
+  it('says about as many', () => expect(says(102, 100)).toBe('2015 had about as many MODIS detections as 2022'))
+  it('turns small shares round', () => expect(says(10, 150)).toBe('2015 had 7% of the MODIS detections of 2022'))
+  it('knows zero', () => {
+    expect(says(5, 0)).toBe('2015 had 5 MODIS detections, 2022 had none')
+    expect(says(1, 0)).toBe('2015 had 1 MODIS detection, 2022 had none')
+    expect(says(0, 0.46)).toBe('2015 had no MODIS detections, 2022 had 0.46')
+    expect(says(0, 0)).toBe('Neither 2015 nor 2022 had any MODIS detections')
+  })
 })
 
 describe('the busiest and the quietest year', () => {

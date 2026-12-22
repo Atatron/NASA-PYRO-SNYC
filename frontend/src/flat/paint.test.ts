@@ -3,7 +3,7 @@ import { GEOMETRY_KNOWN, HIDDEN, INSIDE, OUTSIDE, type Instances } from '../reco
 import { DEFAULT_GRID } from '../record/client'
 import { kmPerPixel } from '../record/geo'
 import { heatAt } from '../stage/colours'
-import { drawFires, mercatorX, mercatorY, nearestFire, onMercator, type Frame } from './paint'
+import { drawFires, drawRings, mercatorX, mercatorY, nearestFire, onMercator, type Frame } from './paint'
 
 const [west, south] = DEFAULT_GRID.box, [perLon, perLat] = DEFAULT_GRID.steps_per_degree
 const at = (lon: number, lat: number) => [Math.floor((lon - west) * perLon), Math.floor((lat - south) * perLat)]
@@ -32,6 +32,15 @@ function pen() {
     beginPath: () => { open = true }, moveTo: (x: number) => { if (open) first = x; open = false }, lineTo: () => {}, closePath: () => {}, fill: () => { marks.push({ kind: 'shape', x: first, colour: ctx.fillStyle, alpha: ctx.globalAlpha }) }, stroke: () => {} }
   return { ctx: ctx as unknown as CanvasRenderingContext2D, marks }
 }
+
+describe('lines', () => {
+  it('closes a ring and leaves a border open', () => {
+    const calls: string[] = [], note = (name: string) => () => { calls.push(name) }
+    const ctx = { beginPath: note('begin'), moveTo: note('move'), lineTo: note('line'), closePath: note('close'), stroke: note('stroke') } as unknown as CanvasRenderingContext2D
+    drawRings(ctx, around(0, 0, 5), onMercator([[0, 0, 1, 0, 1, 1, 0, 0], [2, 2, 3, 3]]), '#fff', 1)
+    expect(calls).toEqual(['begin', 'move', 'line', 'line', 'line', 'close', 'move', 'line', 'stroke'])
+  })
+})
 
 describe('projection', () => {
   it('puts the crossing of equator and Greenwich in the middle of the world', () => {

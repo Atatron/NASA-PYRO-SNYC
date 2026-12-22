@@ -54,7 +54,7 @@ export interface AppState {
   dataRange: [ISODate, ISODate] | null
   set: (p: Partial<AppState>) => void
   setDate: (d: ISODate) => void
-  /** Goes to any day of the record; outside the analysis range, the range becomes the year of that day. */
+  /** Goes to any day of the record, see atDay. */
   goTo: (d: ISODate) => void
 }
 
@@ -152,7 +152,8 @@ const showTheme = (s: AppState) => { document.documentElement.classList.toggle('
 /** Range of the packed record, used until the server has told its own. */
 const RECORD: [ISODate, ISODate] = ['2000-11-01', '2026-11-14']
 
-export const useApp = create<AppState>((set, get) => ({
+/** What a first visit starts with. */
+export const DEFAULTS: Omit<AppState, 'set' | 'setDate' | 'goTo'> = {
   page: 'explore',
   theme: storedTheme(),
   detailsOpen: false,
@@ -192,6 +193,10 @@ export const useApp = create<AppState>((set, get) => ({
   revision: 0,
   selectedCell: null,
   dataRange: null,
+}
+
+export const useApp = create<AppState>((set, get) => ({
+  ...DEFAULTS,
   ...readHash(typeof window === 'undefined' ? '' : window.location.hash),
   set: (p) => {
     if (p.theme) try { localStorage.setItem(THEME_KEY, p.theme) } catch { /* storage unavailable: the choice lasts for this visit */ }
@@ -201,22 +206,36 @@ export const useApp = create<AppState>((set, get) => ({
     const s = get()
     set({ date: clampDate(d, s.start, s.end) })
   },
-  goTo: (d) => {
-    const s = get(), [lo, hi] = s.dataRange ?? RECORD, date = clampDate(d, lo, hi), y = date.slice(0, 4)
-    const range = date < s.start || date > s.end ? { start: clampDate(`${y}-01-01`, lo, hi), end: clampDate(`${y}-12-31`, lo, hi) } : {}
-    set({ date, ...range })
-  },
+  goTo: (d) => set(atDay(get(), d)),
 }))
 
+/** The settings for a day of the record. Outside the analysis range, the range becomes the year of that day. */
+export function atDay(s: Pick<AppState, 'start' | 'end' | 'dataRange'>, d: ISODate): Partial<AppState> {
+  const [lo, hi] = s.dataRange ?? RECORD, date = clampDate(d, lo, hi), y = date.slice(0, 4)
+  return { date, ...(date < s.start || date > s.end ? { start: clampDate(`${y}-01-01`, lo, hi), end: clampDate(`${y}-12-31`, lo, hi) } : {}) }
+}
+
+const TRAVELS = SHARED_KEYS.filter((k) => k !== 'theme') // the theme belongs to the reader; older links may still name one
+const ALWAYS = new Set<SharedKey>(['page', 'aoi', 'start', 'end', 'date']) // named even where they are as on a first visit, which moves on with the record
+
+/** The settings of a link: the place and the days, and whatever differs from a first visit. */
 export function serializeState(s: AppState): string {
   const h = new URLSearchParams()
-  for (const k of SHARED_KEYS) h.set(k, spell(s[k]))
-  return h.toString()
+  for (const k of TRAVELS) if (ALWAYS.has(k) || spell(s[k]) !== spell(DEFAULTS[k])) h.set(k, spell(s[k]))
+  if (h.has('grid')) h.set('gridMode', s.gridMode) // a grid alone means a fixed one, see readHash
+  return h.toString().replace(/%3A/g, ':').replace(/%2C/g, ',')
+}
+
+/** Everything that a link sets: what it names, and the values of a first visit for the rest. Null: this is no link of PyroSync. */
+export function settingsOf(hash: string): Partial<AppState> | null {
+  const named = readHash(hash)
+  if (named.page === 'story') return hash.length > 1 && !hash.includes('page=') ? null : { page: 'story' }
+  return { ...Object.fromEntries(TRAVELS.map((k) => [k, DEFAULTS[k]])), ...named }
 }
 
 export function viewConfig(s: AppState) {
   const o: Record<string, unknown> = {}
-  for (const k of SHARED_KEYS) o[k] = s[k]
+  for (const k of TRAVELS) o[k] = s[k]
   return { pyrosync_view_config: 1, settings: o }
 }
 
@@ -227,18 +246,7 @@ export function applyViewConfig(cfg: unknown): Partial<AppState> {
   return readSettings((k) => (k in s ? spell((s as Record<string, unknown>)[k]) : null))
 }
 
-// Keep the URL hash in sync (no data, no credentials; custom AOIs are referenced by server-side id only).
-// The opening keeps the plain address, so that a reload shows it again.
-let t: number | undefined
-if (typeof window !== 'undefined') useApp.subscribe((s) => {
-  showTheme(s) // before the pages hear of the change: charts read the colours of the page while they draw
-  window.clearTimeout(t)
-  t = window.setTimeout(() => {
-    const h = s.page === 'story' ? '' : '#' + serializeState(s)
-    if (window.location.hash !== h) history.replaceState(null, '', h || window.location.pathname + window.location.search)
-  }, 150)
-})
-
+if (typeof window !== 'undefined') useApp.subscribe(showTheme) // before the pages hear of the change: charts read the colours of the page while they draw
 if (typeof document !== 'undefined') showTheme(useApp.getState())
 
 export function frameWindow(date: ISODate, mode: FrameMode): [ISODate, ISODate] {

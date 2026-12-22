@@ -6,7 +6,7 @@ import { monthSums } from '../record/spans'
 import type { Satellites } from '../record/usePacked'
 import { ticks } from '../season/axis'
 import { SERIES_COLOR } from '../theme'
-import { MONTHS, SERIES_SHORT, fmtNum } from '../util'
+import { MONTHS, SERIES_SHORT, fmtFine, fmtNum } from '../util'
 
 export const SAT_NAME: Record<string, string> = { Terra: 'Terra', Aqua: 'Aqua', SNPP: 'Suomi NPP', N20: 'NOAA-20', N21: 'NOAA-21', MODIS: 'MODIS, Terra and Aqua', VIIRS_SNPP: 'Suomi NPP', VIIRS_N20: 'NOAA-20', VIIRS_N21: 'NOAA-21' }
 const TOP = 58, RAW = 250, GAP = 74, ONE = 170, FOOT = 8
@@ -43,14 +43,14 @@ export function WholeRecord({ sats, onMonth }: { sats: Satellites; onMonth: (fir
     setOver({ i, x: r.left + i * w, y: r.top + base - 60 })
   }
   const i = over?.i ?? n - 1, m = months[i], every = w * 12 >= 40 ? 1 : w * 12 >= 20 ? 2 : 5
-  const says = m && `${MONTHS[m.month - 1]} ${m.year}: ${each.filter((s) => s.months[i].known).map((s) => `${SAT_NAME[s.key]} ${fmtNum(s.months[i].total)}`).join(', ')}${fused ? `, harmonized ${fused[i].known ? fmtNum(fused[i].total) : 'no record'}` : ''}`
+  const says = m && `${MONTHS[m.month - 1]} ${m.year}: ${each.filter((s) => s.months[i].known).map((s) => `${SAT_NAME[s.key]} ${fmtNum(s.months[i].total)}`).join(', ')}${fused ? `, harmonized ${fused[i].known ? fmtFine(fused[i].total) : 'no record'}` : ''}`
   return (
     <div ref={box} className="relative w-full" style={{ height }} data-testid="whole-record">
       {width > 0 && m && (
         <svg width={width} height={height} tabIndex={0} role="slider" aria-label="Detections per month by satellite, and harmonized. Arrow keys move by month, Enter opens the month in the calendar" aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={i} aria-valuetext={says}
           className="block cursor-pointer touch-pan-y select-none" onPointerMove={move} onPointerLeave={() => setOver(null)} onBlur={() => setOver(null)} onKeyDown={keys} onClick={() => over && onMonth(months[over.i].start)}>
-          {ticks(data.most, 3).map((v) => <g key={v}><line x1={0} x2={width} y1={base - y1(v)} y2={base - y1(v)} stroke="var(--c-line)" /><text x={0} y={base - y1(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(v)}</text></g>)}
-          {fused && ticks(data.one, 2).map((v) => <g key={v}><line x1={0} x2={width} y1={low - y2(v)} y2={low - y2(v)} stroke="var(--c-line)" /><text x={0} y={low - y2(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(v)}</text></g>)}
+          {ticks(data.most, 3).map((v) => <g key={v}><line x1={0} x2={width} y1={base - y1(v)} y2={base - y1(v)} stroke="var(--c-line)" /><text x={0} y={base - y1(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtFine(v)}</text></g>)}
+          {fused && ticks(data.one, 2).map((v) => <g key={v}><line x1={0} x2={width} y1={low - y2(v)} y2={low - y2(v)} stroke="var(--c-line)" /><text x={0} y={low - y2(v) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtFine(v)}</text></g>)}
           {over && <rect x={i * w} y={TOP - 6} width={Math.max(2, w)} height={height - TOP} fill="var(--c-hover)" pointerEvents="none" />}
           {since.map((k, j) => (
             <g key={each[j].key}>
@@ -65,7 +65,7 @@ export function WholeRecord({ sats, onMonth }: { sats: Satellites; onMonth: (fir
             <text x={0} y={base + 50} fontSize={13} fontWeight={700} fill="var(--c-ink)" paintOrder="stroke" stroke="var(--c-bg)" strokeWidth={4}>The same months harmonized</text></>}
         </svg>
       )}
-      {over && m && <Tip x={over.x} y={over.y}><b>{MONTHS[m.month - 1]} {m.year}</b>{[...each].reverse().filter((s) => s.months[i].known).map((s) => <span key={s.key} className="block"><span className="mr-1.5 inline-block h-2 w-2" style={{ background: SERIES_COLOR[s.key] }} />{SAT_NAME[s.key] ?? SERIES_SHORT[s.key]} {fmtNum(s.months[i].total)}</span>)}<span className="block">All {fmtNum(raw[i])}</span>{fused && <span className="block">Harmonized {fused[i].known ? fmtNum(fused[i].total) : 'no record'}</span>}</Tip>}
+      {over && m && <Tip x={over.x} y={over.y}><b>{MONTHS[m.month - 1]} {m.year}</b>{[...each].reverse().filter((s) => s.months[i].known).map((s) => <span key={s.key} className="block"><span className="mr-1.5 inline-block h-2 w-2" style={{ background: SERIES_COLOR[s.key] }} />{SAT_NAME[s.key] ?? SERIES_SHORT[s.key]} {fmtNum(s.months[i].total)}</span>)}<span className="block">All {fmtNum(raw[i])}</span>{fused && <span className="block">Harmonized {fused[i].known ? fmtFine(fused[i].total) : 'no record'}</span>}</Tip>}
     </div>
   )
 }

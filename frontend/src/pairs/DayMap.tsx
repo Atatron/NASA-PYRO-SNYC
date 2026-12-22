@@ -7,6 +7,7 @@ import { Seg } from '../components/ui'
 import type { HMap, MapCell as Counted } from '../harmonization'
 import { useApp } from '../state'
 import { estRamp, ramp, rampBins, rampColor } from '../theme'
+import { count } from '../atlas/words'
 import { fmtDate, fmtNum } from '../util'
 
 type Shown = 'viirs' | 'modis' | 'estimate'
@@ -32,7 +33,7 @@ function OneDay({ d, shown }: { d: HMap; shown: Shown }) {
   const cells = useMemo(() => d.cells.filter((c) => valueOf(c, shown) > 0), [d, shown]), t = d.totals, bins = rampBins(top)
   return (
     <>
-      <p className="mb-4 max-w-[76ch] text-sm leading-relaxed text-muted">{fmtDate(d.window.date)}: MODIS {fmtNum(t.modis)}, VIIRS {fmtNum(t.viirs)} detections. {t.pairs ? `${fmtNum(t.pairs)} cells were seen by both within the chosen time.` : 'The two were never close enough in time on this day.'} {shown === 'estimate' && 'The estimate is the equation applied to every VIIRS event.'}</p>
+      <p className="mb-4 max-w-[76ch] text-sm leading-relaxed text-muted">{fmtDate(d.window.date)}: MODIS {fmtNum(t.modis)}, VIIRS {fmtNum(t.viirs)} detections. {t.pairs ? `Both saw ${count(t.pairs, 'cell')} within the chosen time.` : 'The two were never close enough in time on this day.'} {shown === 'estimate' && 'The estimate is the equation applied to every VIIRS event.'}</p>
       {cells.length > 0 && <div className="mb-4"><Steps unit={shown === 'estimate' ? 'Estimated MODIS detections' : 'Detections'} items={[1, 3, 5, 7].map((i) => ({ color: colours[i], label: `from ${fmtNum(bins[i], bins[i] < 10 ? 1 : 0)}` }))} /></div>}
       <CellMap cells={cells} paint={(c) => rampColor(valueOf(c, shown), top, colours)} size={d.model.grid_deg} label={`${shown === 'estimate' ? 'Estimate' : shown.toUpperCase()} on ${fmtDate(d.window.date)}`} testid="pair-day-map"
         tip={(c) => <>MODIS {fmtNum(c.modis)}<br />VIIRS {fmtNum(c.viirs)}<br />Estimate {c.value_cal === null ? 'n/a' : c.value_cal.toFixed(1)}{c.pairs > 0 && <><br />{fmtNum(c.pairs)} {c.pairs === 1 ? 'pair' : 'pairs'}{c.dt_median !== null && `, ${fmtNum(c.dt_median)} min apart`}</>}</>} />

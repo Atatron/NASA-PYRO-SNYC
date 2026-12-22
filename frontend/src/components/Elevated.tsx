@@ -1,8 +1,8 @@
 // Runs of days above a limit that the visitor sets: the rule in the form, the periods as a list.
 import type { ReactNode } from 'react'
-import type { Elevated as El, Period } from '../api'
-import { amount, span } from '../atlas/words'
-import { useApp, type ElevatedMode, type Metric } from '../state'
+import type { Elevated as El, Period, Q } from '../api'
+import { amount, limitSays, span } from '../atlas/words'
+import { useApp, type ElevatedMode } from '../state'
 import { METRIC_INFO, SERIES_SHORT, cls, diffDays, fmtNum, plain } from '../util'
 import { MetricPick } from './ContextBar'
 import { RangePick } from './RangePick'
@@ -34,29 +34,21 @@ export function ElevatedSettings() {
   )
 }
 
-/** The rule in one sentence, for the limit that was really used. */
-function ruleSays(limit: El['rule']['threshold'], metric: Metric): string {
-  const value = limit.value === undefined ? '' : amount(limit.value, metric)
-  if (limit.mode === 'fixed') return `A day counts when it is above ${value}, the number you entered.`
-  if (limit.mode === 'range_percentile') return `A day counts when it is above ${value}. ${limit.percentile}% of the days in the chosen range stay below that, so the limit moves with the range.`
-  return `A day counts when it is above the level that ${limit.config?.upper_percentile ?? 95}% of the days around its date stayed below in earlier years.`
-}
-
 /** The days of a period as bars, with its limit as a line. */
 function Strip({ values, limits }: { values: number[]; limits: number[] }) {
   const w = Math.min(9, 150 / values.length), h = 30, top = Math.max(...values, ...limits, 1e-9), steady = limits.every((v) => v === limits[0])
   return <svg width={w * values.length} height={h} aria-hidden className="shrink-0">{values.map((v, i) => <rect key={i} x={i * w} y={h - (v / top) * h} width={Math.max(1, w - 1)} height={(v / top) * h} fill="var(--c-flag)" />)}{steady && <line x1={0} x2={w * values.length} y1={h - (limits[0] / top) * h} y2={h - (limits[0] / top) * h} stroke="var(--c-ink)" strokeDasharray="2 2" />}</svg>
 }
 
-export function ElevatedList({ q }: { q: { data: El | null; loading: boolean; error: string | null } }) {
+export function ElevatedList({ q }: { q: Q<El> }) {
   const s = useApp()
-  if (q.error) return <ErrorNote msg={q.error} />
+  if (q.error) return <ErrorNote msg={`The periods could not be worked out: ${q.error}`} retry={q.retry} />
   if (!q.data && !q.loading) return <Empty title="No sensor to look at">The chosen series is not among the chosen satellites. Choose another series at the top.</Empty>
   if (!q.data) return <Loading label="Looking for periods above the limit" />
   const d = q.data
   return (
     <div data-testid="elevated-list">
-      <p className="mb-3 text-[13px] leading-relaxed text-muted">{d.unavailable ? null : <>{ruleSays(d.rule.threshold, s.metric)} {d.rule.min_consecutive_days === 1 ? 'Every such day is listed.' : `${d.rule.min_consecutive_days} such days in a row make a period.`}</>}</p>
+      <p className="mb-3 text-[13px] leading-relaxed text-muted">{d.unavailable ? null : <>{limitSays(d.rule.threshold, s.metric)} {d.rule.min_consecutive_days === 1 ? 'Every such day is listed.' : `${d.rule.min_consecutive_days} such days in a row make a period.`}</>}</p>
       {d.unavailable ? <Empty title="This limit cannot be worked out here">{plain(d.unavailable)}</Empty>
         : d.periods.length === 0 ? <Empty title="No period is above this limit">Lower the limit, ask for fewer days in a row, or choose a longer range. Series: {SERIES_SHORT[s.series]}.</Empty>
           : (

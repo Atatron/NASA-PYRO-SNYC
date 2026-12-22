@@ -18,7 +18,5 @@ export function PickWord({ label, value, options, onChange, testid }: { label: s
 export function withWord(sentence: string, word: string, control: ReactNode): ReactNode {
   const at = sentence.lastIndexOf(word)
   if (at < 0) return sentence
-  // the full stop stays with the word before it, so that it never starts a line
-  const rest = sentence.slice(at + word.length)
-  return <Fragment>{sentence.slice(0, at)}<span className="whitespace-nowrap">{control}{rest.slice(0, 1) === '.' ? '.' : ''}</span>{rest.slice(0, 1) === '.' ? rest.slice(1) : rest}</Fragment>
+  return <Fragment>{sentence.slice(0, at)}{control}{sentence.slice(at + word.length)}</Fragment>
 }

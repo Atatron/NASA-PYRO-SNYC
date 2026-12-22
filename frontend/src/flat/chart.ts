@@ -68,6 +68,7 @@ export class FlatChart implements Surface {
   private pictures: L.TileLayer[] = []
   private pictureKey = ''
   private lines: { all: Float64Array[]; country: Float64Array[]; chosen: Float64Array[] } = { all: [], country: [], chosen: [] }
+  private spot: Float64Array[] = []
   private data: { d: Instances; grid: RecordGrid } | null = null
   private cells: { list: ColumnCell[]; size: number; max: number; picked: number } = { list: [], size: 1, max: 1, picked: -1 }
   private layer: 'fires' | 'columns' = 'fires'
@@ -136,6 +137,7 @@ export class FlatChart implements Surface {
     this.hooks.imagery({ ...status })
   }
   setOutlines(all: Rings, country: Rings, chosen: Rings): void { this.lines = { all: onMercator(all), country: onMercator(country), chosen: onMercator(chosen) }; this.redraw() }
+  setSpot(rings: Rings): void { this.spot = onMercator(rings); this.redraw() }
 
   // ---- fires and cells
 
@@ -168,12 +170,14 @@ export class FlatChart implements Surface {
     if (!this.raf && !this.dead) this.raf = requestAnimationFrame(() => { this.raf = 0; this.sheet.redraw() })
   }
   private paint(ctx: CanvasRenderingContext2D, f: Frame) {
-    drawRings(ctx, f, this.lines.all, 'rgba(242,240,236,.26)', 0.75)
+    drawRings(ctx, f, this.lines.all, 'rgba(242,240,236,.42)', 0.75)
     drawRings(ctx, f, this.lines.country, 'rgba(242,240,236,.5)', 1)
     if (this.layer === 'columns') drawCells(ctx, f, this.cells.list, this.cells.size, this.cells.max, this.cells.picked)
     else if (this.data) { ctx.lineWidth = 1; drawFires(ctx, f, this.data.d, this.data.grid, this.by) }
     drawRings(ctx, f, this.lines.chosen, 'rgba(5,7,10,.75)', 4)
     drawRings(ctx, f, this.lines.chosen, INK, 1.75)
+    drawRings(ctx, f, this.spot, 'rgba(5,7,10,.75)', 4.5)
+    drawRings(ctx, f, this.spot, INK, 2.25)
     if (this.marker && this.layer === 'fires') drawMark(ctx, f, this.marker.lon, this.marker.lat, this.marker.scanKm)
   }
 

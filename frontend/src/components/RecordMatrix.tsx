@@ -1,6 +1,6 @@
 // The whole record on one picture: a row per year, a cell per day, the total of each year beside it.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { quantile, yearRows, yearTotal } from '../record/series'
+import { namedRows, numberedRows, scaleTop, yearRows, yearTotal } from '../record/series'
 import { CHART_DARK, CHART_LIGHT, RAMP_DARK, RAMP_LIGHT } from '../theme'
 import { useApp } from '../state'
 import { MON3, addDays, daysInMonth, diffDays } from '../util'
@@ -25,7 +25,7 @@ export interface MatrixProps {
 interface Layout { cells: Float32Array; bars: Float32Array; totals: number[]; known: boolean[] }
 
 /** Values as shares of the scale: a few extreme days must not turn the rest black. */
-export const matrixTop = (values: Float32Array): number => Math.max(1e-6, quantile(values, 0.996))
+export const matrixTop = (values: Float32Array): number => scaleTop(values, 0.996)
 function layoutOf(start: string, values: Float32Array): Layout {
   const top = matrixTop(values), rows = yearRows({ start, end: addDays(start, values.length - 1) }), years = rows.map((r) => yearTotal(values, r)), sums = years.map((y) => y.total), most = Math.max(1e-6, ...sums)
   return { cells: values.map((v) => (v > 0 ? Math.sqrt(Math.min(1, v / top)) : v)), bars: Float32Array.from(sums, (s) => s / most), totals: sums, known: years.map((y) => y.known > 0) }
@@ -40,14 +40,16 @@ export function RecordMatrix({ start, values, label, dark, selected, rowHeight =
   const { ref, width } = useCanvas(({ ctx, width: w }) => {
     const c = night ? CHART_DARK : CHART_LIGHT, ramp = night ? RAMP_DARK : RAMP_LIGHT, cw = cellW(w), dpr = Math.min(3, window.devicePixelRatio || 1)
     const px = (v: number) => Math.round(v * dpr) / dpr
-    ctx.font = '11px "B612", sans-serif'
+    ctx.font = '12px "B612", sans-serif'
     ctx.fillStyle = c.muted
     MONTH_AT.slice(0, 12).forEach((d, m) => { if (cw > 1.4 || m % 2 === 0) ctx.fillText(MON3[m], YEAR_W + d * cw, 11) })
     if (!shown || !values) return
+    const named = namedRows(rows.length, rowHeight), numbered = numberedRows(to?.totals ?? [], rowHeight)
     rows.forEach((r, i) => {
       const y = TOP + i * rowHeight, h = rowHeight - (rowHeight > 11 ? 2 : 1)
+      const line = y + h / 2 + 4.5 // the baseline that centres 12 px text on the row
       ctx.fillStyle = c.muted
-      ctx.fillText(String(r.year), 0, y + h - (h > 11 ? 2.5 : 0.5))
+      if (named.has(i)) ctx.fillText(String(r.year), 0, line)
       ctx.fillStyle = c.faint
       ctx.fillRect(YEAR_W, y, px(366 * cw), h)
       for (let d = 0; d < r.days; d++) {
@@ -60,11 +62,11 @@ export function RecordMatrix({ start, values, label, dark, selected, rowHeight =
         ctx.fillRect(x, y, Math.max(1 / dpr, end - x), h)
       }
       if (!totals) return
-      if (!shown.known[i]) { ctx.fillStyle = c.muted; ctx.fillText('no data', YEAR_W + 366 * cw + 10, y + h - 2.5); return }
-      const x0 = YEAR_W + 366 * cw + 10, room = side(w) - 10 - (w < 640 ? 0 : 62)
+      if (!shown.known[i]) { ctx.fillStyle = c.muted; if (named.has(i)) ctx.fillText('no data', YEAR_W + 366 * cw + 10, line); return }
+      const x0 = YEAR_W + 366 * cw + 10, room = side(w) - 10 - (w < 640 ? 0 : 72)
       ctx.fillStyle = c.ink
       ctx.fillRect(x0, y + h * 0.25, Math.max(1, shown.bars[i] * room), h * 0.5)
-      if (w >= 640) { ctx.fillStyle = c.muted; ctx.fillText(Math.round(shown.totals[i]).toLocaleString('en-US'), x0 + shown.bars[i] * room + 7, y + h - 2.5) }
+      if (w >= 640 && numbered.has(i)) { ctx.fillStyle = c.muted; ctx.fillText(Math.round(shown.totals[i]).toLocaleString('en-US'), x0 + shown.bars[i] * room + 7, line) }
     })
   }, [shown, night, rowHeight, totals])
 

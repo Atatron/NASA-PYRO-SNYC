@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useCanvas } from '../components/useCanvas'
 import { resolveArea, shortName, type AreaShape } from '../globe/area'
-import { loadOutlines, type Outline } from '../record/client'
+import { loadBorders, loadOutlines, type Outline } from '../record/client'
 import { areaTest } from '../record/frame'
 import { chart, isDark } from '../theme'
 import { useApp } from '../state'
@@ -34,18 +34,22 @@ function heightFor(bbox: AreaShape['bbox'], width: number): number {
   return Math.min(620, Math.max(280, (width * (n - s)) / ((e - w) * Math.cos(((s + n) / 2) * (Math.PI / 180)))))
 }
 
-export function useMapArea(): { shape: AreaShape | null; outlines: Outline[]; error: string | null } {
-  const aoi = useApp((s) => s.aoi), [got, setGot] = useState<{ aoi: string; shape: AreaShape | null; outlines: Outline[]; error: string | null }>({ aoi: '', shape: null, outlines: [], error: null })
+interface MapArea { shape: AreaShape | null; outlines: Outline[]; borders: number[][]; error: string | null }
+const NOTHING: MapArea = { shape: null, outlines: [], borders: [], error: null }
+
+export function useMapArea(): MapArea {
+  const aoi = useApp((s) => s.aoi), [got, setGot] = useState<MapArea & { aoi: string }>({ aoi: '', ...NOTHING })
   useEffect(() => {
     let on = true
-    Promise.all([resolveArea(aoi, null), loadOutlines().catch(() => [])]).then(([shape, outlines]) => on && setGot({ aoi, shape, outlines, error: null }), (e: Error) => on && setGot({ aoi, shape: null, outlines: [], error: e.message }))
+    Promise.all([resolveArea(aoi, null), loadOutlines().catch(() => []), loadBorders().catch(() => [])])
+      .then(([shape, outlines, borders]) => on && setGot({ aoi, shape, outlines, borders, error: null }), (e: Error) => on && setGot({ aoi, ...NOTHING, error: e.message }))
     return () => { on = false }
   }, [aoi])
-  return got.aoi === aoi ? got : { shape: null, outlines: [], error: null }
+  return got.aoi === aoi ? got : NOTHING
 }
 
 export function CellMap<T extends MapCell>({ cells, paint, size, label, tip, onPick, picked, testid }: Props<T>) {
-  const { shape, outlines, error } = useMapArea(), theme = useApp((s) => s.theme), scroller = useRef<HTMLDivElement>(null), [room, setRoom] = useState(0), [over, setOver] = useState<{ cell: T; x: number; y: number } | null>(null)
+  const { shape, outlines, borders, error } = useMapArea(), theme = useApp((s) => s.theme), scroller = useRef<HTMLDivElement>(null), [room, setRoom] = useState(0), [over, setOver] = useState<{ cell: T; x: number; y: number } | null>(null)
   useEffect(() => { const el = scroller.current; if (!el) return; const o = new ResizeObserver(() => setRoom(el.clientWidth)); setRoom(el.clientWidth); o.observe(el); return () => o.disconnect() }, [])
   const wide = shape ? (shape.bbox[2] - shape.bbox[0]) / (shape.bbox[3] - shape.bbox[1]) : 1
   const width = Math.max(room, shape ? Math.min(760, 280 * wide) : 0), height = shape ? heightFor(shape.bbox, width) : 280, f = useMemo(() => (shape && width ? frameOf(shape.bbox, width, height) : null), [shape, width, height])
@@ -56,10 +60,11 @@ export function CellMap<T extends MapCell>({ cells, paint, size, label, tip, onP
   const { ref } = useCanvas(({ ctx }) => {
     if (!f || !shape) return
     const X = (lon: number) => (lon - f.w) * f.kx, Y = (lat: number) => (f.n - lat) * f.k, c = chart, dark = isDark()
-    const trace = (rings: number[][]) => { ctx.beginPath(); for (const r of rings) { for (let i = 0; i < r.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](X(r[i]), Y(r[i + 1])); ctx.closePath() } }
-    const land = outlines.filter((o) => o.kind === 'province')
+    const trace = (rings: number[][], closed = true) => { ctx.beginPath(); for (const r of rings) { for (let i = 0; i < r.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](X(r[i]), Y(r[i + 1])); if (closed) ctx.closePath() } }
+    const land = outlines.find((o) => o.id === 'indonesia')?.rings ?? []
     ctx.fillStyle = dark ? '#12161b' : '#e2e5e9'
-    for (const o of land) { trace(o.rings); ctx.fill() }
+    trace(land)
+    ctx.fill()
     trace(shape.rings)
     ctx.fillStyle = dark ? '#1a1f25' : '#ffffff'
     ctx.fill()
@@ -67,14 +72,20 @@ export function CellMap<T extends MapCell>({ cells, paint, size, label, tip, onP
     for (const cell of cells) { const [x, y] = cellCentre(cell, size); ctx.fillStyle = paint(cell); ctx.fillRect(X(x - size / 2), Y(y + size / 2), w, h) }
     ctx.lineWidth = 0.8
     ctx.strokeStyle = dark ? 'rgba(242,240,236,.32)' : 'rgba(11,13,16,.38)'
-    for (const o of land) { trace(o.rings); ctx.stroke() }
-    if (shape.id !== 'region:indonesia') { trace(shape.rings); ctx.lineWidth = 1.5; ctx.strokeStyle = c.ink; ctx.stroke() }
+    trace(land)
+    ctx.stroke()
+    trace(borders, false)
+    ctx.stroke()
+    if (shape.id !== 'region:indonesia') { // the outline of the area, with an edge in the ground colour so that it stands out over pale cells
+      trace(shape.rings)
+      for (const [lineWidth, strokeStyle] of [[4, dark ? '#05070a' : '#ffffff'], [1.5, c.ink]] as const) { Object.assign(ctx, { lineWidth, strokeStyle }); ctx.stroke() }
+    }
     const bar = scaleBar(111.2 / f.k, 120)
     ctx.fillStyle = c.muted
     ctx.fillRect(2, height - 8, bar.px, 2)
     ctx.font = '12px "B612", sans-serif'
     ctx.fillText(`${bar.km} km`, 2, height - 14)
-  }, [f, shape, outlines, cells, size, theme])
+  }, [f, shape, outlines, borders, cells, size, theme])
 
   const cellOf = (e: PointerEvent | React.MouseEvent): T | null => {
     if (!f) return null

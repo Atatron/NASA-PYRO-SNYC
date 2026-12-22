@@ -1,5 +1,5 @@
 // Sums over months, weeks and pairs of years of one daily series. NaN is a day without a record and is never counted as zero.
-import { addDays, daysInMonth, diffDays, isoWeekday, type ISODate } from '../util'
+import { addDays, daysInMonth, diffDays, fmtFine, isoWeekday, type ISODate } from '../util'
 import { SLOTS, slotOf } from './seasons'
 
 export interface MonthSum { label: string; year: number; month: number; start: ISODate; total: number; known: number; days: number }
@@ -52,19 +52,18 @@ export function pair(start: ISODate, values: ArrayLike<number>, yearA: number, y
   return { a, b, months, total }
 }
 
-/** The middle of the sentence "2015 ... detections of 2022". */
-export function pairSays(a: number, b: number): string {
-  if (b === 0) return a === 0 ? 'had, like the other, none of the' : `had ${Math.round(a).toLocaleString('en-US')}, and there were none of the`
-  if (a === 0) return 'had none of the'
+/** Two years compared in a sentence, as the words before the first year, between the two and after the second. */
+export function pairSentence(a: number, b: number, noun: string): [string, string, string] {
+  if (a === 0 && b === 0) return ['Neither ', ' nor ', ` had any ${noun}`]
+  if (b === 0) return ['', ` had ${fmtFine(a)} ${a === 1 ? noun.replace(/s$/, '') : noun}, `, ' had none']
+  if (a === 0) return ['', ` had no ${noun}, `, ` had ${fmtFine(b)}`]
   const r = a / b
-  if (r >= 9.95) return `had ${Math.round(r)} times the`
-  if (r >= 1.95) return `had ${r.toLocaleString('en-US', { maximumFractionDigits: 1 })} times the`
-  if (Math.abs(r - 1) < 0.05) return 'had about as many'
-  if (r < 0.3) return `had ${Math.max(1, Math.round(r * 100))}% of the`
-  return `had ${Math.round(Math.abs(r - 1) * 100)}% ${r > 1 ? 'more' : 'fewer'}`
+  if (r >= 9.95) return ['', ` had ${Math.round(r)} times the ${noun} of `, '']
+  if (r >= 1.95) return ['', ` had ${r.toLocaleString('en-US', { maximumFractionDigits: 1 })} times the ${noun} of `, '']
+  if (Math.abs(r - 1) < 0.05) return ['', ` had about as many ${noun} as `, '']
+  if (r < 0.3) return ['', ` had ${Math.max(1, Math.round(r * 100))}% of the ${noun} of `, '']
+  return ['', ` had ${Math.round(Math.abs(r - 1) * 100)}% ${r > 1 ? 'more' : 'fewer'} ${noun} than `, '']
 }
-/** "of" or "than", as the sentence needs it. */
-export const pairJoin = (says: string): 'of' | 'than' | 'as' => (/(more|fewer)$/.test(says) ? 'than' : /many$/.test(says) ? 'as' : 'of')
 
 export function extremes(years: { year: number; total: number; complete: boolean }[]): { most: number; least: number } | null {
   const fit = years.filter((y) => y.complete).sort((a, b) => b.total - a.total)

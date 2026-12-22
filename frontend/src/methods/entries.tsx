@@ -48,9 +48,9 @@ export function Definitions({ groups }: { groups: Group[] }) {
   return (
     <div className="space-y-10" data-testid="definitions">
       {groups.map((g) => (
-        <section key={g.name} className="grid gap-x-14 gap-y-3 lg:grid-cols-[minmax(10rem,21rem)_minmax(0,1fr)]">
+        <section key={g.name} className="grid gap-x-14 gap-y-3 wide:grid-cols-[minmax(10rem,21rem)_minmax(0,1fr)]">
           <h3 className="display text-lg lg:sticky lg:top-6 lg:self-start">{g.name}</h3>
-          <dl>{g.entries.map((e, i) => <div key={e.term} className={`grid gap-x-8 gap-y-1 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)] ${i ? 'border-t border-line' : 'lg:pt-0.5'}`}><dt className="text-sm font-bold">{e.term}</dt><dd className="max-w-[68ch] text-sm leading-relaxed text-muted">{e.text}</dd></div>)}</dl>
+          <dl>{g.entries.map((e, i) => <div key={e.term} className={`grid gap-x-8 gap-y-1 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)] ${i ? 'border-t border-line' : 'wide:pt-0.5'}`}><dt className="text-sm font-bold">{e.term}</dt><dd className="max-w-[68ch] text-sm leading-relaxed text-muted">{e.text}</dd></div>)}</dl>
         </section>
       ))}
     </div>

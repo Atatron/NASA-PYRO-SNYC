@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../state'
 import { cls } from '../util'
 import { WORKSPACES, openWorkspace, workspaceOf } from '../workspace'
+import { PageLink } from './PageLink'
 import { Icon } from './ui'
 
 export function Flame({ className = 'h-5 w-5' }: { className?: string }) {
@@ -37,16 +38,15 @@ export function Header({ over, dataset }: { over: 'opening' | 'instrument' | nul
       over === 'opening' ? cls('dark pointer-events-none fixed inset-x-0 top-0 text-ink transition-transform duration-200 motion-reduce:transition-none [&>*]:pointer-events-auto',
         bar === 'clear' ? 'bg-gradient-to-b from-[rgba(5,7,10,.82)] to-transparent' : 'border-b border-white/15 bg-[rgba(5,7,10,.94)]', bar === 'away' && '-translate-y-full focus-within:translate-y-0')
         : over ? 'dark fixed inset-x-0 top-0 border-b border-white/15 bg-[rgba(5,7,10,.92)] text-ink' : 'border-b border-line bg-bg')}>
-      <button type="button" onClick={() => set({ page: 'story' })} data-testid="brand" aria-label="PyroSync, back to the opening" aria-current={page === 'story' ? 'page' : undefined}
+      <PageLink to={{ page: 'story' }} data-testid="brand" aria-label="PyroSync, back to the opening" aria-current={page === 'story' ? 'page' : undefined}
         className="-ml-1 flex items-center gap-2 px-1 hover:opacity-80 active:opacity-60">
         <Flame /><span className="display text-[17px]">PyroSync</span>
-      </button>
+      </PageLink>
       <nav aria-label="Main" className="ml-4 hidden items-stretch md:flex lg:ml-8">
         {WORKSPACES.map((w) => (
-          <button key={w.id} type="button" title={w.hint} data-testid={`nav-${w.id}`} aria-current={here === w.id ? 'page' : undefined}
-            onClick={() => { if (here !== w.id) set(openWorkspace(w)) }}
-            className={cls('relative px-3 text-[13px] after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:origin-left after:bg-ink after:transition-transform after:duration-200 lg:px-3.5',
-              here === w.id ? 'text-ink after:scale-x-100' : 'text-ink/75 after:scale-x-0 hover:text-ink hover:after:scale-x-100 active:text-ink/60')}>{w.label}</button>
+          <PageLink key={w.id} to={openWorkspace(w)} title={w.hint} data-testid={`nav-${w.id}`} aria-current={here === w.id ? 'page' : undefined}
+            className={cls('relative flex items-center px-3 text-[13px] after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:origin-left after:bg-ink after:transition-transform after:duration-200 lg:px-3.5',
+              here === w.id ? 'text-ink after:scale-x-100' : 'text-ink/75 after:scale-x-0 hover:text-ink hover:after:scale-x-100 active:text-ink/60')}>{w.label}</PageLink>
         ))}
       </nav>
       <div className="ml-auto flex items-center gap-3">
@@ -60,16 +60,16 @@ export function Header({ over, dataset }: { over: 'opening' | 'instrument' | nul
 
 /** Phones: the same five places as a bar at the bottom. */
 export function BottomNav() {
-  const { page, set } = useApp()
+  const { page } = useApp()
   const here = page === 'story' ? null : workspaceOf(page), over = page === 'explore' || page === 'story'
   return (
     <nav aria-label="Main" data-testid="bottom-nav" className={cls('fixed inset-x-0 bottom-0 z-[1050] grid h-[calc(3.5rem+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] text-ink md:hidden', over && 'dark')}>
       {WORKSPACES.map((w) => (
-        <button key={w.id} type="button" data-testid={`tab-${w.id}`} aria-current={here === w.id ? 'page' : undefined} onClick={() => { if (here !== w.id) set(openWorkspace(w)) }}
-          className={cls('relative flex min-w-0 flex-col items-center justify-center gap-0.5 text-[11px] active:bg-soft', here === w.id ? 'text-ink' : 'text-muted')}>
+        <PageLink key={w.id} to={openWorkspace(w)} data-testid={`tab-${w.id}`} aria-current={here === w.id ? 'page' : undefined}
+          className={cls('relative flex min-w-0 flex-col items-center justify-center gap-0.5 text-xs active:bg-soft', here === w.id ? 'text-ink' : 'text-muted')}>
           <span className={cls('absolute inset-x-4 top-0 h-[2px]', here === w.id && 'bg-ink')} aria-hidden />
           <Icon name={w.icon} className="h-[18px] w-[18px]" /><span className="max-w-full truncate px-0.5">{w.short ?? w.label}</span>
-        </button>
+        </PageLink>
       ))}
     </nav>
   )

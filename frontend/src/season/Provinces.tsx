@@ -7,7 +7,7 @@ import { loadDaily, loadOutlines } from '../record/client'
 import type { Manifest } from '../record/format'
 import { dayAndMonth, ordinal } from '../record/seasons'
 import { ramp } from '../theme'
-import { cls, fmtNum } from '../util'
+import { cls, fmtFine, fmtNum } from '../util'
 import { inOrder, provinceFinding, provinceRows, type Order, type Province } from './provinceRows'
 
 type Loaded = Parameters<typeof provinceRows>[0]
@@ -25,7 +25,7 @@ export function Provinces({ manifest, series, year, asOf }: { manifest: Manifest
   }, [manifest])
   const rows = useMemo(() => (got ? provinceRows(got, manifest.platforms, manifest.start, series, year, asOf) : null), [got, manifest, series, year, asOf])
   if (error) return <Sheet title="Every province"><ErrorNote msg={`The provinces could not be loaded: ${error}`} /></Sheet>
-  if (!rows) return <Sheet title="Every province"><div style={{ minHeight: 900 }}><Loading label="Unpacking 38 provinces" /></div></Sheet>
+  if (!rows) return <Sheet title="Every province"><div className="held" style={{ minHeight: 900 }}><Loading label="Unpacking 38 provinces" /></div></Sheet>
   const passed = rows.filter((r) => manifest.daily[r.id].status === 'passes').length
   const fit = inOrder(rows.filter((r) => r.times !== null), by), few = inOrder(rows.filter((r) => r.times === null), 'name'), date = dayAndMonth(asOf)
   return (
@@ -60,7 +60,7 @@ function Row({ r, year }: { r: Province; year: number }) {
           {r.years.map((y, i) => { const h = Math.max(y.toDate ? 0.8 : 0, (y.toDate / max) * 30); return <rect key={y.year} x={i * 10 + 1} y={30 - h} width={8} height={h} fill={y.year === year ? ramp()[4] : 'var(--c-edge)'} opacity={y.complete || y.year === year ? 1 : 0.45}><title>{`${y.year}: ${fmtNum(y.toDate)}`}</title></rect> })}
         </svg>
       </td>
-      <td className="num py-1.5 pl-3 text-right">{fmtNum(r.toDate)}</td>
+      <td className="num py-1.5 pl-3 text-right">{fmtFine(r.toDate)}</td>
       <td className={cls('num py-1.5 pl-3 text-right', first && 'font-bold')}>{fmtNum(r.times, r.times! < 10 ? 1 : 0)}×</td>
       <td className="num py-1.5 pl-3 text-right max-md:hidden">{fmtNum(r.density, r.density < 10 ? 1 : 0)}</td>
       <td className={cls('num whitespace-nowrap py-1.5 pl-3 text-right max-md:hidden', !first && 'text-muted')}>{first ? 'highest' : ordinal(r.place)} of {r.of}</td>

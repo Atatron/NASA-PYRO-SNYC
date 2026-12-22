@@ -57,8 +57,15 @@ export function clickGround(stage: Surface | null, hit: FireHit | null, ground: 
   selectFire(stage, hit)
 }
 
-/** Opens the globe above a place, high enough to see about `km` kilometres of it. */
-export function visitPlace(lon: number, lat: number, km: number): void {
+/** A square of `size` degrees around a place, as a closed ring. */
+export const squareAt = (lon: number, lat: number, size: number): number[] => {
+  const [w, e, s, n] = [lon - size / 2, lon + size / 2, lat - size / 2, lat + size / 2]
+  return [w, s, e, s, e, n, w, n, w, s]
+}
+
+/** Opens the globe above a square of `size` degrees, high enough to see about `km` kilometres around it, and marks the square. */
+export function visitPlace(lon: number, lat: number, size: number, km: number): void {
+  useGlobe.getState().set({ spot: squareAt(lon, lat, size) })
   const pose: Pose = { lon, lat, dist: distOf(km), bearing: 0, pitch: 0 }
   useApp.getState().set({ page: 'explore', surface: 'globe', camera: spellPose(pose) }) // a globe that is not on screen goes there when it is
   current.surface?.visit(pose)

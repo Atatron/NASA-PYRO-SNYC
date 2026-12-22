@@ -121,7 +121,7 @@ export class Stage implements ControlHost {
     this.stars = createStars(this.cam)
     this.fires = createFires(this.cam)
     this.columns = createColumns(this.cam)
-    this.lines = { all: createLines(this.cam, [1, 1, 1, 0.2], 1), nation: createLines(this.cam, [1, 1, 1, 0.7], 1.2), shape: createLines(this.cam, [1, 1, 1, 0.95], 1.8) }
+    this.lines = { all: createLines(this.cam, [1, 1, 1, 0.2], 1), nation: createLines(this.cam, [1, 1, 1, 0.7], 1.2), shape: createLines(this.cam, [1, 1, 1, 0.95], 1.8), spot: createLines(this.cam, [1, 1, 1, 0.95], 2.2) }
     this.swaths = Object.fromEntries(PLATFORMS.map((p) => [p, createSwath(this.cam, linearRgb(SENSOR_DARK[p]))])) as Record<Platform, ReturnType<typeof createSwath>>
     this.crafts = Object.fromEntries(PLATFORMS.map((p) => [p, createCraft(this.cam, p)])) as Record<Platform, ReturnType<typeof createCraft>>
     PLATFORMS.forEach((p, i) => this.fires.uniforms.uSensor.value[i].set(...linearRgb(SENSOR_DARK[p])))
@@ -144,6 +144,7 @@ export class Stage implements ControlHost {
     put(this.lines.all.object, 20)
     put(this.lines.nation.object, 21)
     put(this.lines.shape.object, 22)
+    put(this.lines.spot.object, 23)
     this.fires.layers.forEach((m, i) => put(m, 30 + i))
     put(this.columns.object, 40)
   }
@@ -224,6 +225,7 @@ export class Stage implements ControlHost {
   setColourBy(by: 'energy' | 'sensor'): void { this.fires.uniforms.uBySensor.value = by === 'sensor' ? 1 : 0; this.invalidate() }
   setPasses(passes: PassTable, shown: Iterable<Platform>): void { this.passes = passes; this.shown = new Set(shown); this.invalidate() }
   setOutlines(all: Rings, nation: Rings, shape: Rings): void { this.lines.all.set(all); this.lines.nation.set(nation); this.lines.shape.set(shape); this.invalidate() }
+  setSpot(rings: Rings): void { this.lines.spot.set(rings); this.invalidate() }
   setMarker(hit: FireHit | null): void { this.marker = hit; this.invalidate() }
   setLight(light: Light): void { this.light = light; if (this.calm) this.shade = { ...LIGHTS[light] }; this.invalidate() }
   setDay(date: string): void { this.day = date; this.invalidate() }
@@ -444,12 +446,13 @@ export class Stage implements ControlHost {
     f.uFresh.value = this.minute === null ? 0 : 1
     f.uSize.value = k * zoom * this.look.fireSize * clamp(this.lens.width / 900, 0.62, 1)
     f.uGain.value = this.look.fires * (0.8 + 0.5 * this.shade.bright)
-    const { all, nation, shape } = this.lines, part = shape.size > 0 // a part of the country is chosen: the national border steps back
-    for (const l of [all, nation, shape]) l.object.visible = l.size > 0 && this.look.lines > 0.01
+    const { all, nation, shape, spot } = this.lines, part = shape.size > 0 // a part of the country is chosen: the national border steps back
+    for (const l of [all, nation, shape, spot]) l.object.visible = l.size > 0 && this.look.lines > 0.01
     nation.uniforms.uColor.value.w = (part ? 0.34 : 0.7) * this.look.lines
     shape.uniforms.uColor.value.w = 0.95 * this.look.lines
-    for (const [l, px] of [[all, 0.9], [nation, part ? 0.9 : 1.15], [shape, 1.9]] as const) l.uniforms.uWidth.value = Math.max(1, px * k)
-    all.uniforms.uColor.value.w = 0.24 * this.look.lines * clamp((this.pose.dist - 0.05) / 0.15, 0, 1) * clamp(2.4 - this.pose.dist, 0.4, 1)
+    spot.uniforms.uColor.value.w = this.look.lines
+    for (const [l, px] of [[all, 0.9], [nation, part ? 0.9 : 1.15], [shape, 1.9], [spot, 2.4]] as const) l.uniforms.uWidth.value = Math.max(1, px * k)
+    all.uniforms.uColor.value.w = 0.42 * this.look.lines * clamp((this.pose.dist - 0.05) / 0.15, 0, 1) * clamp(2.4 - this.pose.dist, 0.4, 1)
   }
 
   private drawCraft(v: View, sun: Vec3): CraftTag[] {

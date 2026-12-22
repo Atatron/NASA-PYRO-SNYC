@@ -24,6 +24,8 @@ export interface Surface {
   loadSky(): Promise<void>
   loadCraft(): Promise<void>
   setOutlines(all: Rings, country: Rings, chosen: Rings): void
+  /** The square that another page asked to see. */
+  setSpot(rings: Rings): void
   setDay(date: string): void
   setPasses(passes: Partial<Record<Platform, Pass[]>>, shown: Iterable<Platform>): void
   setFires(d: Instances | null, grid: RecordGrid): void

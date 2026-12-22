@@ -34,11 +34,32 @@ export function quantile(values: ArrayLike<number>, q: number): number {
   return v.length ? v[Math.min(v.length - 1, Math.floor(q * v.length))] : 0
 }
 
+/** The value that gets the last colour. Where nearly every day is empty the highest day sets it. */
+export function scaleTop(values: ArrayLike<number>, q: number): number {
+  const at = quantile(values, q)
+  return at > 0 ? at : Array.from(values).reduce<number>((m, v) => (v > m ? v : m), 0) || 1
+}
+
 /** Longest gap-free overview of one year: total of the known days and how many there are. */
 export function yearTotal(values: ArrayLike<number>, row: YearRow): { total: number; known: number } {
   let total = 0, known = 0
   for (let i = Math.max(0, row.first); i < Math.min(values.length, row.first + row.days); i++) if (!Number.isNaN(values[i])) { total += values[i]; known++ }
   return { total, known }
+}
+
+const LINE = 13 // px that a line of 12 px text needs
+const thinned = (rowHeight: number) => Math.max(1, Math.ceil(LINE / rowHeight))
+
+/** The rows of a picture that get their name when rows may be thinner than text. Counted back from the last, so that the current year keeps its own. */
+export function namedRows(count: number, rowHeight: number): Set<number> {
+  const every = thinned(rowHeight)
+  return new Set(Array.from({ length: count }, (_, i) => i).filter((i) => (count - 1 - i) % every === 0))
+}
+
+/** The same for the totals beside the rows: the last one and then the largest, which are the ones a reader looks for. */
+export function numberedRows(totals: number[], rowHeight: number): Set<number> {
+  const apart = thinned(rowHeight), largestFirst = totals.map((_, i) => i).sort((a, b) => totals[b] - totals[a])
+  return largestFirst.reduce((out, i) => ([...out].every((k) => Math.abs(k - i) >= apart) ? new Set([...out, i]) : out), new Set([totals.length - 1]))
 }
 
 export const dayAt = (start: ISODate, index: number): ISODate => addDays(start, index)

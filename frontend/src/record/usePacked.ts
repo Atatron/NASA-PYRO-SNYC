@@ -18,7 +18,8 @@ export function usePacked(fixed = false): Manifest | null | undefined {
   return fixed || !inv || (inv.dataset_revision === packed.dataset_revision && inv.observations_total === packed.detections && inv.date_range?.join() === `${packed.start},${packed.end}`) ? packed : null
 }
 
-export interface RecordSeries { start: ISODate; values: Float32Array | null; packed: boolean; error: string | null; manifest: Manifest | null }
+/** `manifest` is undefined until it is known whether the packed record may answer. */
+export interface RecordSeries { start: ISODate; values: Float32Array | null; packed: boolean; error: string | null; manifest: Manifest | null | undefined }
 
 const unknown = (status: string) => status === 'unknown' || status === 'outside_range' || status === 'sensor_unavailable'
 export const valuesOf = (s: SeriesDaily, metric: Metric): Float32Array => Float32Array.from(s.status, (st, i) => (unknown(st) ? NaN : (s[metric] as (number | null)[])[i] ?? 0))
@@ -37,10 +38,10 @@ export function useRecord(series: string, metric: Metric = 'detections'): Record
   const [from, to] = app.dataRange ?? ['', ''], q = from ? filterParams({ ...app, start: from, end: to }) : null
   const api = useApi<Daily>(ready && !usable && q && app.platforms.length ? `/api/daily?${q}${series === 'FUSED' ? '&fused=true' : ''}` : null)
   return useMemo(() => {
-    if (!ready || (usable && got.key !== key)) return { start: manifest?.start ?? '2000-11-01', values: null, packed: usable, error: null, manifest: manifest ?? null }
+    if (!ready || (usable && got.key !== key)) return { start: manifest?.start ?? '2000-11-01', values: null, packed: usable, error: null, manifest }
     if (usable) return { start: manifest!.start, values: got.values, packed: true, error: got.error, manifest: manifest! }
     const s = api.data?.series[series]
-    return { start: api.data?.dates[0] ?? from, values: s ? valuesOf(s, metric) : null, packed: false, error: api.error ?? (api.data && !s ? 'This series is not part of the chosen satellites.' : null), manifest: manifest ?? null }
+    return { start: api.data?.dates[0] ?? from, values: s ? valuesOf(s, metric) : null, packed: false, error: api.error ?? (api.data && !s ? 'This series is not part of the chosen satellites.' : null), manifest }
   }, [ready, usable, got, key, manifest, api.data, api.error, series, metric, from])
 }
 

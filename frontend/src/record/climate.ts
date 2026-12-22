@@ -23,7 +23,7 @@ export function phaseFinding(ocean: Ocean, groups: Phase[], noun: string): strin
   const [low, , high] = groups
   if (low.median === null || high.median === null || !(low.median > 0)) return null
   const k = high.median / low.median, name = (p: Phase) => (ocean === 'enso' ? `${p.phase} years` : `years with a ${p.phase} dipole`), more = k >= 1 ? high : low, fewer = k >= 1 ? low : high, times = k >= 1 ? k : 1 / k
-  if (times < 1.25) return `The two outer phases saw about as many ${noun}.`
+  if (times < 1.25) return `The two outer phases saw about as many ${noun}`
   const start = name(more)
-  return `${start[0].toUpperCase()}${start.slice(1)} had ${times.toFixed(times < 10 ? 1 : 0)} times the ${noun} of ${name(fewer)}.`
+  return `${start[0].toUpperCase()}${start.slice(1)} had ${times.toFixed(times < 10 ? 1 : 0)} times the ${noun} of ${name(fewer)}`
 }

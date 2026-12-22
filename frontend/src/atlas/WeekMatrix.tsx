@@ -1,6 +1,6 @@
 // A row per ISO year, a square per week from Monday to Sunday.
 import { useMemo, useState, type KeyboardEvent } from 'react'
-import { quantile } from '../record/series'
+import { scaleTop } from '../record/series'
 import type { WeekTotal } from '../record/seasons'
 import { rampColor } from '../theme'
 import { addDays, fmtDate } from '../util'
@@ -11,7 +11,7 @@ const TOP = 18, LEFT = 40, WEEKS = 53
 
 export function WeekMatrix({ weeks, selected, onPick, format, label, rowHeight = 17 }: { weeks: WeekTotal[]; selected: string; onPick: (week: WeekTotal) => void; format: (v: number) => string; label: string; rowHeight?: number }) {
   const [ref, width] = useWidth<HTMLDivElement>(), [over, setOver] = useState<{ w: WeekTotal; x: number; y: number } | null>(null)
-  const years = useMemo(() => Array.from(new Set(weeks.map((w) => w.year))), [weeks]), top = useMemo(() => quantile(weeks.map((w) => (w.known ? w.total : NaN)), 0.99), [weeks])
+  const years = useMemo(() => Array.from(new Set(weeks.map((w) => w.year))), [weeks]), top = useMemo(() => scaleTop(weeks.map((w) => (w.known ? w.total : NaN)), 0.99), [weeks])
   const at = useMemo(() => new Map(weeks.map((w) => [`${w.year}-${w.week}`, w])), [weeks]), cell = (width - LEFT) / WEEKS, height = TOP + years.length * rowHeight
   const chosen = weeks.find((w) => selected >= w.from && selected <= addDays(w.from, 6)) ?? null
   const place = (w: WeekTotal) => ({ x: LEFT + (w.week - 1) * cell, y: TOP + years.indexOf(w.year) * rowHeight })

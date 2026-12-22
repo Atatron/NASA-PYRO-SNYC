@@ -19,6 +19,7 @@ describe('one day worked out', () => {
   it('says when nothing can be harmonized', () => {
     expect(traceTitle(trace({ Terra: 40 }, {}, ORDER))).toBe('40 detections, and no harmonized number')
     expect(traceTitle(trace({ Aqua: 0 }, {}, ORDER))).toBe('No detections on this day')
+    expect(traceTitle(trace({ Aqua: 1 }, { Aqua: 1 }, ORDER))).toBe('How 1 detection becomes 1')
   })
   it('gives the number that the packed record holds, on every day of the record', async () => {
     const d = decodeDaily(await gunzip(new Uint8Array(read('daily/indonesia.bin'))), manifest.platforms), factors = manifest.daily.indonesia.coefficients

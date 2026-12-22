@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { FusionReport, FusionValidation, LeftOut } from '../fusion'
 import { testedDays, testedSpans } from './leftOut'
 import { place, ratioRows, swarm, within } from './ratios'
-import { against, failure, headline, lead, rules } from './verdict'
+import { spell } from './Rules'
+import { against, closeTo, closeYears, failure, headline, lead, rules } from './verdict'
 
 const metric = (ratio: number | null, n = 100) => ({ n, ratio, mae: 1, rmse: 1, mbe: 0, sum_pred: 1, sum_obs: 1 })
 const year = (y: number, ratio: number) => ({ year: y, contributors: ['SNPP'], test_days: 360, ratio, mae: 1, constant_mae: 2, sum_aqua: 100, sum_estimate: 100 * ratio, within_level: ratio >= 0.8 && ratio <= 1.25 })
@@ -25,6 +26,7 @@ describe('the result in words', () => {
   })
   it('names the failed rule that matters most', () => {
     expect(headline(report(validation(1.09, [1, 0.5, 0.5]), 'not_validated', ['roll_share', 'roll_hard']), 'Central Kalimantan')).toBe('In Central Kalimantan the shared scale fails its test: only 1 of 3 years comes close to Aqua')
+    expect(headline(report(validation(1.09, [1, 0.5, 0.5]), 'not_validated', ['roll_share']), 'this area')).toMatch(/^In this area the shared scale/)
     expect(failure(report(validation(1, [0.5, 0.5]), 'not_validated', ['roll_share']))).toBe('none of 2 years comes close to Aqua')
     expect(failure(report(validation(1, [1, 1, 0.5]), 'not_validated', ['roll_share']))).toBe('only 2 of 3 years come close to Aqua')
     expect(failure(report(validation(0.72, [1]), 'not_validated', ['level', 'high_activity']))).toBe("the others recover 72% of Aqua's count")
@@ -32,9 +34,28 @@ describe('the result in words', () => {
     expect(failure(report(validation(1, [1, 0.53]), 'not_validated', ['roll_hard']))).toBe('the estimate for 2014 is 0.53 times what Aqua saw')
     expect(failure(report(validation(1, [1]), 'not_validated', ['transitions']))).toBe('the level jumps when a satellite joins')
   })
+  it('counts only years in which Aqua saw fire', () => {
+    const v = validation(0.5, [1, 0]), years = v.rolling_origin!.years
+    const quiet = { ...v, rolling_origin: { ...v.rolling_origin!, years: [{ ...years[0], within_level: false }, ...years.slice(1).map((y) => ({ ...y, ratio: null, within_level: false }))] } } as FusionValidation
+    expect(closeYears(quiet)).toEqual([0, 1])
+    const r = report(quiet, 'not_validated', ['roll_share'])
+    expect(failure({ ...r, gate: { ...r.gate, checks: [...r.gate.checks, { ...r.gate.checks[0], id: 'roll_years', passed: false }] } })).toBe('Aqua saw fire in only 1 of 2 tested years')
+  })
+  it('says how many come close, also none, one and all', () => {
+    expect(closeTo(14, 14, 'year')).toBe('all 14 years come close to Aqua')
+    expect(closeTo(6, 14, 'year')).toBe('6 of 14 years come close to Aqua')
+    expect(closeTo(1, 14, 'cell')).toBe('1 of 14 cells comes close to Aqua')
+    expect(closeTo(0, 3, 'cell')).toBe('none of 3 cells comes close to Aqua')
+    expect([closeTo(1, 1, 'cell'), closeTo(0, 1, 'year')]).toEqual(['the one tested cell comes close to Aqua', 'the one tested year is far from Aqua'])
+  })
+  it('spells one year in the singular', () => {
+    expect(spell('1 years')).toBe('1 year')
+    expect(spell('0 of 1 years within 0.80–1.25×')).toMatch(/^0 of 1 year within/)
+    expect(spell('11 years; 803 days')).toBe('11 years; 803 days')
+  })
   it('does not pretend to a result without a test', () => {
     const none = { status: 'insufficient', design: '', reason: 'Too few days' } as FusionValidation
-    expect(headline(report(none, 'insufficient'), 'This area')).toBe('This area has too few fires to test the shared scale')
+    expect(headline(report(none, 'insufficient'), 'this area')).toBe('This area has too few fires to test the shared scale')
     expect(lead(none)).toBeNull()
   })
   it('tells what was done and how many rules hold', () => {

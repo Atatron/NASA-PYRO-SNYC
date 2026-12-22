@@ -6,7 +6,7 @@ import { SLOTS } from '../record/seasons'
 import type { Pair } from '../record/spans'
 import { MONTH_SLOT, slotDate, ticks } from '../season/axis'
 import { ramp } from '../theme'
-import { MON3, MONTHS, fmtNum } from '../util'
+import { MON3, MONTHS, fmtFine } from '../util'
 
 const BAND = 26, PAD = 6, ROOM = 74 // least height of a half: its year and its sum
 
@@ -24,25 +24,25 @@ export function TwoYears({ pair, a, b, noun }: { pair: Pair; a: number; b: numbe
     const r = e.currentTarget.getBoundingClientRect(), slot = Math.min(SLOTS - 1, Math.max(0, (over?.slot ?? 243) + by))
     setOver({ slot, x: r.left + slot * w, y: r.top + up })
   }
-  const say = (v: number) => (Number.isNaN(v) ? 'no record' : fmtNum(v)), slot = over?.slot ?? 243
+  const say = (v: number) => (Number.isNaN(v) ? 'no record' : fmtFine(v)), slot = over?.slot ?? 243
   return (
     <div ref={box} className="relative w-full" style={{ height }} data-testid="two-years">
       {width > 0 && (
         <svg width={width} height={height} tabIndex={0} role="slider" aria-label={`${noun} per day, ${a} above and ${b} below. Arrow keys move through the year`} aria-valuemin={0} aria-valuemax={SLOTS - 1} aria-valuenow={slot} aria-valuetext={`${slotDate(slot)}: ${a} ${say(pair.a[slot])}, ${b} ${say(pair.b[slot])}`}
           className="block touch-pan-y select-none" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setOver(null)} onKeyDown={keys} onBlur={() => setOver(null)}>
-          {ticks(Math.max(topA, topB), narrow ? 2 : 4).map((v) => [up - h(v), down + h(v)].map((y, i) => y > PAD && y < height - PAD && <g key={`${v}${i}`}><line x1={0} x2={width} y1={y} y2={y} stroke="var(--c-line)" /><text x={width} y={i ? y + 15 : y - 5} textAnchor="end" fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(v)}</text></g>))}
+          {ticks(Math.max(topA, topB), narrow ? 2 : 4).map((v) => [up - h(v), down + h(v)].map((y, i) => y > PAD && y < height - PAD && <g key={`${v}${i}`}><line x1={0} x2={width} y1={y} y2={y} stroke="var(--c-line)" /><text x={width} y={i ? y + 15 : y - 5} textAnchor="end" fontSize={12} fill="var(--c-muted)" className="num">{fmtFine(v)}</text></g>))}
           {MONTH_SLOT.map((s, i) => <text key={s} x={s * w + 1} y={up + BAND / 2 + 4} fontSize={12} fill="var(--c-muted)">{!narrow || i % 2 === 0 ? MON3[i] : ''}</text>)}
           <path d={area(pair.a, up, 1)} fill={ramp()[4]} /><path d={area(pair.b, down, -1)} fill="var(--c-edge)" />
           <line x1={0} x2={width} y1={up} y2={up} stroke="var(--c-edge)" /><line x1={0} x2={width} y1={down} y2={down} stroke="var(--c-edge)" />
           {[{ year: a, sum: pair.total.a, y: PAD + 24 }, { year: b, sum: pair.total.b, y: height - PAD - 26 }].map((t) => (
-            <g key={t.year} paintOrder="stroke" stroke="var(--c-bg)" strokeWidth={5} fill="var(--c-ink)"><text x={0} y={t.y} fontSize={narrow ? 22 : 30} className="display num">{t.year}</text><text x={0} y={t.y + 20} fontSize={13} className="num">{fmtNum(t.sum)}</text></g>
+            <g key={t.year} paintOrder="stroke" stroke="var(--c-bg)" strokeWidth={5} fill="var(--c-ink)"><text x={0} y={t.y} fontSize={narrow ? 22 : 30} className="display num">{t.year}</text><text x={0} y={t.y + 20} fontSize={13} className="num">{fmtFine(t.sum)}</text></g>
           ))}
           {over && <rect x={slot * w} y={0} width={Math.max(1.5, w)} height={height} fill="var(--c-ink)" fillOpacity={0.35} pointerEvents="none" />}
         </svg>
       )}
       {over && <Tip x={over.x} y={over.y}><b>{slotDate(slot)}</b><br />{a}: {say(pair.a[slot])}<br />{b}: {say(pair.b[slot])}</Tip>}
       <table className="sr-only"><caption>{noun} per month on the same dates</caption><thead><tr><th>Month</th><th>{a}</th><th>{b}</th><th>Days compared</th></tr></thead>
-        <tbody>{pair.months.map((m, i) => <tr key={i}><th scope="row">{MONTHS[i]}</th><td>{fmtNum(m.a)}</td><td>{fmtNum(m.b)}</td><td>{m.days}</td></tr>)}</tbody></table>
+        <tbody>{pair.months.map((m, i) => <tr key={i}><th scope="row">{MONTHS[i]}</th><td>{fmtFine(m.a)}</td><td>{fmtFine(m.b)}</td><td>{m.days}</td></tr>)}</tbody></table>
     </div>
   )
 }

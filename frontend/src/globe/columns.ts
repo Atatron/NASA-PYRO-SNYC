@@ -55,11 +55,12 @@ export interface Fused { cells: Cell[]; size: number; total: number | null; stat
 
 /** Harmonized value of the window: from the packed daily record where it applies, else from the API. */
 export function useHarmonized(scene: Pick<Scene, 'date' | 'mode' | 'aoi' | 'filter'>): { value: number | null; status: string | null; label: string | null; source: string | null; loading: boolean; error: string | null } {
-  const { manifest } = useGlobe(), app = useApp()
+  const { manifest, ready } = useGlobe(), app = useApp()
   const region = packedRegion(scene.aoi, scene.filter, manifest)
   const [state, setState] = useState<{ key: string; value: number | null; status: string | null; label: string | null; source: string | null; error: string | null } | null>(null)
   const key = [scene.date, scene.mode, scene.aoi, JSON.stringify(scene.filter), region, app.revision].join('|')
   useEffect(() => {
+    if (!ready) return // not known yet whether the packed record may answer
     let stale = false
     const put = (v: { value: number | null; status: string | null; label: string | null; source: string | null; error: string | null }) => { if (!stale) setState({ key, ...v }) }
     const work = region && manifest
@@ -68,7 +69,7 @@ export function useHarmonized(scene: Pick<Scene, 'date' | 'mode' | 'aoi' | 'filt
     work.then(put, (e: unknown) => put({ value: null, status: null, label: null, source: null, error: (e as Error).message }))
     return () => { stale = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, manifest])
+  }, [key, manifest, ready])
   const now = state?.key === key ? state : null
   return { value: now?.value ?? null, status: now?.status ?? null, label: now?.label ?? null, source: now?.source ?? null, loading: !now, error: now?.error ?? null }
 }
@@ -101,12 +102,12 @@ export function fusedWeights(m: Manifest, region: string, known: Uint8Array, las
 }
 
 function useFusedCells(on: boolean, scene: Scene, size: number, app: AppState): Fused | null {
-  const { manifest, shape } = useGlobe(), region = packedRegion(scene.aoi, scene.filter, manifest), step = GRID_CHOICES.find((g) => g === size) ?? 0.1
+  const { manifest, ready, shape } = useGlobe(), region = packedRegion(scene.aoi, scene.filter, manifest), step = GRID_CHOICES.find((g) => g === size) ?? 0.1
   const key = useMemo(() => [on, scene.date, scene.mode, scene.aoi, JSON.stringify(scene.filter), region, step, app.revision, shape?.id].join('|'), [on, scene, region, step, app.revision, shape])
   const [state, setState] = useState<{ key: string; fused: Fused } | null>(null)
   const counts = useGlobe((s) => s.counts)
   useEffect(() => {
-    if (!on || shape?.id !== scene.aoi) return
+    if (!on || !ready || shape?.id !== scene.aoi) return
     let stale = false
     const put = (fused: Fused) => { if (!stale) setState({ key, fused }) }
     const fail = (e: unknown) => { if (!stale) useGlobe.getState().set({ error: `The harmonized layer could not be loaded: ${(e as Error).message}` }) }
@@ -123,7 +124,7 @@ function useFusedCells(on: boolean, scene: Scene, size: number, app: AppState): 
     }
     return () => { stale = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, counts])
+  }, [key, counts, ready])
   return on && state?.key === key ? state.fused : null
 }
 

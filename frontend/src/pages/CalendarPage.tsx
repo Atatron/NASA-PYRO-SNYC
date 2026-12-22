@@ -27,7 +27,7 @@ export default function CalendarPage() {
       <div>
         <h1 className="display flex flex-wrap items-center gap-x-[.3em] text-[clamp(1.6rem,3.2vw,2.75rem)]">
           <DatePick size="text-[1em]" after />
-          <span aria-live="polite" data-testid="active-window">{rec.values ? (counts || !day ? dayFinding(day) : `ranks ${day.rank.toLocaleString('en-US')} of ${day.known.toLocaleString('en-US')} days on record.`) : ' '}</span>
+          <span aria-live="polite" data-testid="active-window">{rec.values ? (counts || !day ? dayFinding(day) : `ranks ${day.rank.toLocaleString('en-US')} of ${day.known.toLocaleString('en-US')} days on record`) : ' '}</span>
         </h1>
         <p className="mt-3 max-w-[80ch] text-sm leading-relaxed text-muted"><SeriesNote series={s.series} rec={rec} /></p>
       </div>
@@ -48,7 +48,7 @@ function WholeRecord({ rec }: { rec: RecordSeries }) {
       notes={<><p>One row per year, one mark per day from 1 January to 31 December, coloured by the number of {noun}. Click a day, or move with the arrow keys, to choose it everywhere on this site.</p>
         <p>A thin line in the middle of a row means that no satellite of the series has a record for those days. They are unknown, never counted as zero. The bars at the right add up the known days of each year.</p>
         <p>In the view by weeks, a week runs from Monday to Sunday and belongs to the year that holds its Thursday (ISO 8601), so some years have 53 of them.</p></>}>
-      {!rec.values ? (!rec.error && <div style={{ minHeight: 477 }}><Loading label={rec.packed ? 'Unpacking the record' : 'Asking the analysis server for the whole record'} /></div>) : by === 'day' ? (
+      {!rec.values ? (!rec.error && <div className="held" style={{ minHeight: 477 }}><Loading label={rec.packed ? 'Unpacking the record' : 'Asking the analysis server for the whole record'} /></div>) : by === 'day' ? (
         <>
           <RecordMatrix start={rec.start} values={rec.values} label={`Daily ${noun}, one row per year`} rowHeight={17} selected={s.date} onPick={s.goTo} onHover={setOver} />
           {over && <Tip x={over.x} y={over.y}><b>{fmtDate(over.date)}</b> {Number.isNaN(over.value) ? 'unknown' : format(over.value)}</Tip>}
@@ -95,8 +95,8 @@ function Month({ rec }: { rec: RecordSeries }) {
         </div>}
       notes={<><p>“Usual” is the median of the same month in all other years with at least 80% of the days on record. Outlined bars are months with fewer known days; they are drawn but not compared.</p>
         <p>A flag marks days in a period of elevated activity: by default at least three days in a row above the 90th percentile of the analysis range. The rule can be changed under Insights, Past years. It describes the record and is not a warning.</p></>}>
-      {!rec.values ? <div style={{ minHeight: 520 }} /> : (
-        <div className="grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
+      {!rec.values ? <div className="held" style={{ minHeight: 520 }} /> : (
+        <div className="grid gap-x-12 gap-y-10 wide:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
           <div>
             <MonthGrid start={rec.start} values={rec.values} max={top} metric={s.metric} noun={noun} flagged={flagged} />
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-muted">
@@ -104,7 +104,7 @@ function Month({ rec }: { rec: RecordSeries }) {
               {s.calendarScale === 'month' && <span>Colours run up to {format(monthMax)}, the highest day of this month, and cannot be compared with other months.</span>}
             </div>
           </div>
-          <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><DayFacts rec={rec} flag={flagged.get(s.date)} /></div>
+          <div className="wide:col-start-2 wide:row-span-2 wide:row-start-1"><DayFacts rec={rec} flag={flagged.get(s.date)} /></div>
           {added && sums.length > 0 && (
             <div>
               <h3 className="mb-3 text-[15px]"><b>{MONTHS[m - 1]} in every year</b><span className="text-muted">, {noun}{usual !== null && `. Dotted: the median of the other years, ${format(usual)}`}</span></h3>

@@ -2,13 +2,14 @@
 import { useMemo, useState } from 'react'
 import { SeriesNote } from '../atlas/SeriesNote'
 import { Finding, Page, Sheet, WhenNear } from '../atlas/Sheet'
+import { detections } from '../atlas/words'
 import { PickWord, withWord } from '../components/PickWord'
 import { ErrorNote, Loading, Seg } from '../components/ui'
 import { critical, unusual, type CriticalPeriod } from '../record/rules'
 import { dayAndMonth, finding, longDate, median } from '../record/seasons'
 import { usePacked } from '../record/usePacked'
 import { useApp } from '../state'
-import { addDays, fmtNum } from '../util'
+import { addDays, fmtFine, fmtNum } from '../util'
 import { useView } from '../workspace'
 import { CriticalWeeks, LargestPeriods } from './CriticalWeeks'
 import { LastDays } from './LastDays'
@@ -18,7 +19,7 @@ import { TakeAway } from './TakeAway'
 import { UnusualDays } from './UnusualDays'
 import { useSeason, type SeasonOf } from './useSeason'
 import { Where } from './Where'
-import { criticalFinding } from './words'
+import { aboveNormal, criticalFinding } from './words'
 
 export const DISCLAIMER = 'This describes past detections. It is not a forecast, not a fire-danger rating and not an official warning. Cloud, smoke and overpass times hide some fires, so few detections do not prove few fires.'
 type Back = 90 | 180 | 365
@@ -31,7 +32,7 @@ export function Season() {
   return <Filled season={season} />
 }
 
-export const NoDetections = () => <Page><Finding lead="The archive holds detections inside Indonesia only. An area at sea, or beyond the border, stays empty. Choose another area or another series.">No detection in this area in the whole record.</Finding></Page>
+export const NoDetections = () => <Page><Finding lead="The archive holds detections inside Indonesia only. An area at sea, or beyond the border, stays empty. Choose another area or another series.">No detection in this area in the whole record</Finding></Page>
 
 function Filled({ season }: { season: SeasonOf }) {
   const s = useApp(), { series, noun, rec } = season, base = season.base!, values = rec.values!, packed = usePacked(), [share, setShare] = useState(90), [back, setBack] = useState<Back>(180), [chosen, setChosen] = useState<CriticalPeriod | null>(null)
@@ -45,8 +46,8 @@ function Filled({ season }: { season: SeasonOf }) {
   const pick = <PickWord label="Year" testid="season-year" value={String(year)} options={[...base.all].reverse().map((y) => String(y.year))} onChange={(v) => useView.getState().set({ year: Number(v) === latest ? null : Number(v) })} />
   return (
     <Page testid="season">
-      <Finding lead={<>{own && <span className="text-ink">{fmtNum(own.toDate)} detections{times ? `, ${times >= 1 ? `${fmtNum(times, 1)} times` : `${fmtNum(times * 100)}% of`} the ${fmtNum(mid!)} of a usual year${past ? '' : ' by this date'}` : ''}. {own.known} days have a record.{past && ` ${latest} counts up to ${dayAndMonth(last)}.`}</span>} <SeriesNote series={series} rec={rec} /></>}>
-        {withWord(finding(place, past ? null : dayAndMonth(asOf), noun) ?? `The ${noun} of ${year}, counted day by day.`, String(year), pick)}
+      <Finding lead={<>{own && <span className="text-ink">{detections(own.toDate)}{times ? `, ${times >= 1 ? `${fmtNum(times, 1)} times` : `${fmtNum(times * 100)}% of`} the ${fmtFine(mid!)} of a usual year${past ? '' : ' by this date'}` : ''}. {own.known} days have a record.{past && ` ${latest} counts up to ${dayAndMonth(last)}.`}</span>} <SeriesNote series={series} rec={rec} /></>}>
+        {withWord(finding(place, past ? null : dayAndMonth(asOf), noun) ?? `The ${noun} of ${year}, counted day by day`, String(year), pick)}
       </Finding>
       <Sheet open title={`Every year since ${base.all[0].year}, added up day by day`} testid="race"
         notes={<><p>Each line adds up the {noun} of one year from 1 January. A usual year is the median of all other years with a record of at least 80% of their days. Dashed lines are years with fewer; they are drawn but not ranked. Days without a record add nothing.</p><p>{DISCLAIMER}</p></>}>
@@ -62,8 +63,8 @@ function Filled({ season }: { season: SeasonOf }) {
           <CriticalWeeks crit={crit} chosen={chosen} onChoose={choose} noun={noun} year={year} />
         </Sheet>
       ) : <Sheet title="Critical weeks"><p className="text-sm text-muted">This series has fewer than six complete years with fire in this area, too few to say which weeks are critical.</p></Sheet>}
-      <Sheet title={odd.most ? `${above} of ${ofDays} were above normal for their date` : past ? `The days of ${year}` : `The last ${back} days`} testid="unusual"
-        lead={odd.most ? <>The most unusual was {longDate(odd.most.date)}: {fmtNum(odd.most.value)}, where {fmtNum(odd.most.median)} is usual. The pale band is the usual range of each date.</> : 'Too few earlier years to say what is usual for these dates.'}
+      <Sheet title={odd.most ? aboveNormal(above, ofDays) : past ? `The days of ${year}` : `The last ${back} days`} testid="unusual"
+        lead={odd.most ? <>The most unusual was {longDate(odd.most.date)}: {fmtFine(odd.most.value)}, where {fmtFine(odd.most.median)} is usual. The pale band is the usual range of each date.</> : 'Too few earlier years to say what is usual for these dates.'}
         actions={!past && <Seg label="Days shown" value={back} onChange={setBack} options={([90, 180, 365] as Back[]).map((v) => ({ value: v, label: `${v} days` }))} />}
         notes={<p>Each day is compared with the days within 15 days of the same date in all earlier complete years, on a logarithmic scale by median and median deviation: 1 to 2 deviations are above normal, 2 to 3 well above, 3 or more exceptional. A day also has to be above the usual upper quarter and at least 3 above the median. The usual range runs from the lower to the upper quarter.</p>}>
         <UnusualDays days={odd.days} byBand={odd.byBand} noun={noun} onPick={show} />

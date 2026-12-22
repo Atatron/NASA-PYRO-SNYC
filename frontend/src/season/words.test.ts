@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { criticalFinding, hotWeeks, lastDaysFinding } from './words'
+import { aboveNormal, criticalFinding, hotWeeks, lastDaysFinding } from './words'
 
 const weeks = (hot: Record<number, number>) => Array.from({ length: 52 }, (_, i) => ({ known: 24, critical: hot[i] ?? 0 }))
 
@@ -14,6 +14,11 @@ describe('sentences of the season page', () => {
   it('says so when no week was critical', () => {
     expect(hotWeeks(weeks({}))).toEqual([])
     expect(criticalFinding(weeks({}))).toBe('No week of the year was critical')
+  })
+  it('counts the days above normal, also none and one', () => {
+    expect(aboveNormal(97, 'the last 180 days')).toBe('97 of the last 180 days were above normal for their date')
+    expect(aboveNormal(1, '365 days of 2020')).toBe('1 of 365 days of 2020 was above normal for its date')
+    expect(aboveNormal(0, 'the last 90 days')).toBe('None of the last 90 days was above normal for its date')
   })
   it('compares the last days with earlier years', () => {
     const w = { value: 2106, higher_than_years: 7, n_years: 7 }

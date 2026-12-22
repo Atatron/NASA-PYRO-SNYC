@@ -25,7 +25,7 @@ export function LastDays({ last }: { last: string }) {
   const title = !d ? `The archive ends on ${longDate(last)}. NASA has the days since` : silent ? `${name} has sent nothing for these ten days` : lastDaysFinding(name, d.window_score, whole[0]?.date ?? d.window.start, whole.at(-1)?.date ?? d.window.end)
   const ask = (next: Sat) => { setSat(next); if (run) setRun(run + 1) }
   return (
-    <Sheet title={title} testid="last-days"
+    <Sheet title={title} testid="last-days" screenOnly={!d}
       lead={silent ? 'FIRMS returns an empty file for this satellite, here and for ten degrees around. That is a gap in the data. It does not mean that nothing burned.' : 'The last ten days, read from the near-real-time feed of FIRMS when you ask for them. They are provisional and are not stored.'}
       actions={<><Seg label="Satellite" value={sat} onChange={ask} options={(Object.keys(SATS) as Sat[]).map((k) => ({ value: k, label: SATS[k].name }))} />
         <button type="button" className="btn btn-primary" disabled={s.aoi === 'none' || health?.firms_key_configured === false || (run > 0 && !d && !q.error)} onClick={() => setRun(run + 1)}>{run ? 'Read again' : 'Read the last ten days'}</button></>}
@@ -35,7 +35,7 @@ export function LastDays({ last }: { last: string }) {
       {health?.firms_key_configured === false ? <p className="text-sm text-muted">This copy of PyroSync has no FIRMS key, so it cannot read the feed. In your own installation, set FIRMS_MAP_KEY.</p>
         : s.aoi === 'none' ? <p className="text-sm text-muted">Choose an area first.</p>
           : q.error ? <ErrorNote msg={`FIRMS could not be read: ${q.error}`} />
-            : run > 0 && !d ? <div style={{ minHeight: 230 }}><Loading label={`Reading ${name} from FIRMS`} /></div>
+            : run > 0 && !d ? <div className="held" style={{ minHeight: 230 }}><Loading label={`Reading ${name} from FIRMS`} /></div>
               : d && !silent ? <TenDays d={d} /> : null}
     </Sheet>
   )
@@ -54,7 +54,7 @@ function TenDays({ d }: { d: NowRes }) {
               return (
                 <g key={x.date} fontSize={12}>
                   {v !== null && v > 0 && <rect x={mid - w / 2} y={y(v)} width={w} height={base - y(v)} fill={open ? 'none' : x.band ? BAND_COLOR[x.band] : 'var(--c-edge)'} stroke={open ? 'var(--c-muted)' : 'none'} strokeDasharray="3 3" />}
-                  <text x={mid} y={v ? y(v) - 7 : base - 7} textAnchor="middle" fill={v === null ? 'var(--c-muted)' : 'var(--c-ink)'} className="num">{v === null ? 'no data' : fmtNum(v)}</text>
+                  <text x={mid} y={y(Math.max(v ?? 0, v ? 0 : x.reference_median ?? 0)) - 7} textAnchor="middle" fill={v === null ? 'var(--c-muted)' : 'var(--c-ink)'} className="num">{v === null ? 'no data' : fmtNum(v)}</text>
                   {x.reference_median !== undefined && <line x1={mid - w / 2 - 5} x2={mid + w / 2 + 5} y1={y(x.reference_median)} y2={y(x.reference_median)} stroke="var(--c-ink)" strokeWidth={1.5} />}
                   <text x={mid} y={base + 18} textAnchor="middle" fill="var(--c-muted)" className="num">{Number(x.date.slice(8))}{narrow ? '' : ` ${longDate(x.date).split(' ')[1].slice(0, 3)}`}</text>
                   {open && !narrow && <text x={mid} y={base + 34} textAnchor="middle" fill="var(--c-muted)">so far</text>}

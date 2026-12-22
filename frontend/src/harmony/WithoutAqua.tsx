@@ -7,10 +7,10 @@ import type { FusionValidation, LeftOut, TestedYear } from '../fusion'
 import { SLOTS } from '../record/seasons'
 import { MONTH_SLOT, slotDate, ticks } from '../season/axis'
 import { ramp } from '../theme'
-import { MON3, addDays, diffDays, fmtDate, fmtNum } from '../util'
+import { MON3, addDays, diffDays, fmtDate, fmtFine, fmtNum } from '../util'
 import { testedDays, testedSpans } from './leftOut'
 import { BAND, within } from './ratios'
-import { times } from './verdict'
+import { closeYears, times } from './verdict'
 
 const PAD = 14, AXIS = 28, STRIP = 92, GAP = 34
 
@@ -23,12 +23,12 @@ export function WithoutAqua({ v, left }: { v: FusionValidation; left: LeftOut })
   return (
     <div data-testid="without-aqua">
       <Years years={years} left={left} year={year} onYear={setYear} />
-      <div className="mt-10 grid gap-x-14 gap-y-4 lg:grid-cols-[minmax(15rem,21rem)_minmax(0,1fr)]">
+      <div className="mt-10 grid gap-x-14 gap-y-4 wide:grid-cols-[minmax(15rem,21rem)_minmax(0,1fr)]">
         <div>
           <h3 className="display text-[1.375rem]"><PickWord label="Year shown day by day" testid="test-year" value={String(year)} options={years.map((y) => String(y.year))} onChange={(x) => setYear(Number(x))} /> day by day</h3>
           <p className="mt-3 text-sm leading-relaxed text-muted">
-            On {fmtNum(row.test_days)} tested days Aqua counted {fmtNum(row.sum_aqua)} detections. The estimate gives {fmtNum(row.sum_estimate)}, {row.ratio === null ? 'without a ratio' : `${times(row.ratio)} as many`}
-            {year === hardest(years) ? ', the poorest fit of all years' : ''}. It misses a single day by {fmtNum(row.mae)} on average; taking the mean day for every day would miss by {fmtNum(row.constant_mae)}.
+            On {fmtNum(row.test_days)} tested days Aqua counted {fmtNum(row.sum_aqua)} detections. The estimate gives {fmtFine(row.sum_estimate)}, {row.ratio === null ? 'without a ratio' : `${times(row.ratio)} as many`}
+            {closeYears(v)[1] > 1 && year === hardest(years) ? ', the poorest fit of all years' : ''}. It misses a single day by {fmtFine(row.mae)} on average; taking the mean day for every day would miss by {fmtFine(row.constant_mae)}.
           </p>
         </div>
         <Days left={left} year={year} />
@@ -78,7 +78,7 @@ function Years({ years, left, year, onYear }: { years: TestedYear[]; left: LeftO
           <svg width={width} height={height} tabIndex={0} role="slider" aria-label="Year shown day by day below. Left and right arrow keys change it" aria-valuemin={first} aria-valuemax={last} aria-valuenow={year} aria-valuetext={`${year}: the estimate is ${now.ratio === null ? 'without a ratio' : `${times(now.ratio)} what Aqua saw`}`}
             className="block cursor-pointer touch-pan-y select-none" onPointerMove={(e) => setOver({ i: at(e), x: e.clientX, y: e.clientY })} onPointerLeave={() => setOver(null)} onClick={() => over && onYear(Math.min(last, Math.max(first, yearAt(over.i))))} onKeyDown={keys}>
             <rect x={X(`${year}-01-01`)} y={0} width={(366 / all) * width} height={height} fill="var(--c-soft)" />
-            {ticks(top, 3).map((t) => <g key={t}><line x1={0} x2={width} y1={y(t)} y2={y(t)} stroke="var(--c-line)" /><text x={0} y={y(t) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(t)}</text></g>)}
+            {ticks(top, 3).map((t) => <g key={t}><line x1={0} x2={width} y1={y(t)} y2={y(t)} stroke="var(--c-line)" /><text x={0} y={y(t) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtFine(t)}</text></g>)}
             <path d={paths.area} fill={ramp()[3]} /><path d={paths.line} fill="none" stroke="var(--c-ink)" strokeWidth={1.4} strokeLinejoin="round" />
             <line x1={0} x2={width} y1={floor + 0.5} y2={floor + 0.5} stroke="var(--c-edge)" />
             <rect x={0} y={R(BAND[1])} width={width} height={R(BAND[0]) - R(BAND[1])} fill="var(--c-line)" /><line x1={0} x2={width} y1={R(1)} y2={R(1)} stroke="var(--c-edge)" />
@@ -96,7 +96,7 @@ function Years({ years, left, year, onYear }: { years: TestedYear[]; left: LeftO
             {over && <line x1={(over.i + 0.5) * w} x2={(over.i + 0.5) * w} y1={PAD} y2={floor} stroke="var(--c-ink)" strokeOpacity={0.5} pointerEvents="none" />}
           </svg>
         )}
-        {over && s && <Tip x={over.x} y={over.y}><b>{fmtDate(s.start)} to {fmtDate(addDays(s.start, length - 1))}</b><br />{s.days ? <>Aqua {fmtNum(s.aqua)} per day<br />Estimate {fmtNum(s.estimate)} per day</> : 'not tested'}</Tip>}
+        {over && s && <Tip x={over.x} y={over.y}><b>{fmtDate(s.start)} to {fmtDate(addDays(s.start, length - 1))}</b><br />{s.days ? <>Aqua {fmtFine(s.aqua)} per day<br />Estimate {fmtFine(s.estimate)} per day</> : 'not tested'}</Tip>}
         <table className="sr-only"><caption>Each year estimated without Aqua</caption><thead><tr><th>Year</th><th>Aqua</th><th>Estimate</th><th>Estimate divided by Aqua</th><th>Close to Aqua</th></tr></thead>
           <tbody>{years.map((t) => <tr key={t.year}><th scope="row">{t.year}</th><td>{fmtNum(t.sum_aqua)}</td><td>{fmtNum(t.sum_estimate)}</td><td>{t.ratio?.toFixed(2) ?? 'none'}</td><td>{t.within_level ? 'yes' : 'no'}</td></tr>)}</tbody></table>
       </div>
@@ -125,7 +125,7 @@ function Days({ left, year }: { left: LeftOut; year: number }) {
     <div ref={box} className="relative min-w-0" style={{ height }}>
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={`Detections per day in ${year}: what Aqua saw and the estimate without it`} className="block touch-pan-y" onPointerMove={move} onPointerDown={move} onPointerLeave={() => setOver(null)}>
-          {ticks(top, 3).map((t) => <g key={t}><line x1={0} x2={width} y1={y(t)} y2={y(t)} stroke="var(--c-line)" /><text x={0} y={y(t) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtNum(t)}</text></g>)}
+          {ticks(top, 3).map((t) => <g key={t}><line x1={0} x2={width} y1={y(t)} y2={y(t)} stroke="var(--c-line)" /><text x={0} y={y(t) - 5} fontSize={12} fill="var(--c-muted)" className="num">{fmtFine(t)}</text></g>)}
           <path d={paths.area} fill={ramp()[3]} /><path d={paths.line} fill="none" stroke="var(--c-ink)" strokeWidth={1.4} strokeLinejoin="round" />
           <line x1={0} x2={width} y1={floor + 0.5} y2={floor + 0.5} stroke="var(--c-edge)" />
           {MONTH_SLOT.map((s, i) => (width > 560 || i % 2 === 0) && <text key={s} x={s * w + 1} y={height - 5} fontSize={12} fill="var(--c-muted)">{MON3[i]}</text>)}

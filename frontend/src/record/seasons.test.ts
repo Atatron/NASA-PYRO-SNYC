@@ -46,14 +46,14 @@ describe('seasons', () => {
 describe('finding', () => {
   const say = (perDay: Record<number, number>, asOf = '2008-10-31', date: string | null = '31 October') => finding(standing(seasons(START, make(perDay), asOf), 2008), date, 'detections')
   it('names the years that had more', () => {
-    expect(say({ 2008: 9 })).toBe('No other year had as many detections by 31 October as 2008.')
-    expect(say({ 2008: 9, 2003: 10 })).toBe('By 31 October, only 2003 had more detections than 2008.')
-    expect(say({ 2008: 9, 2003: 12, 2006: 10 })).toBe('By 31 October, only 2003 and 2006 had more detections than 2008.')
-    expect(say({ 2008: 9, 2003: 12, 2006: 10, 2002: 11 })).toBe('By 31 October, only 2002, 2003 and 2006 had more detections than 2008.')
+    expect(say({ 2008: 9 })).toBe('No other year had as many detections by 31 October as 2008')
+    expect(say({ 2008: 9, 2003: 10 })).toBe('By 31 October, only 2003 had more detections than 2008')
+    expect(say({ 2008: 9, 2003: 12, 2006: 10 })).toBe('By 31 October, only 2003 and 2006 had more detections than 2008')
+    expect(say({ 2008: 9, 2003: 12, 2006: 10, 2002: 11 })).toBe('By 31 October, only 2002, 2003 and 2006 had more detections than 2008')
   })
   it('gives the rank in the middle and says when few years had less', () => {
-    expect(say({ 2008: 5, 2001: 6, 2002: 6, 2003: 6, 2004: 6 })).toBe('By 31 October, 2008 ranks 5th of 8 years for detections.')
-    expect(say({ 2008: 0.5 })).toBe('Every other year had more detections by 31 October than 2008.')
+    expect(say({ 2008: 5, 2001: 6, 2002: 6, 2003: 6, 2004: 6 })).toBe('By 31 October, 2008 ranks 5th of 8 years for detections')
+    expect(say({ 2008: 0.5 })).toBe('Every other year had more detections by 31 October than 2008')
   })
   it('refuses to compare with fewer than five complete years', () => {
     const s = seasons(START, make({}).slice(0, 365 * 3 + 100), '2004-04-09')
@@ -100,10 +100,10 @@ describe('isoWeeks', () => {
 describe('monthFinding', () => {
   const m = (totals: number[]) => totals.map((total, i) => ({ year: 2010 + i, total, known: 31, days: 31, complete: true }))
   it('puts the chosen year next to the usual one and the highest', () => {
-    expect(monthFinding(m([10, 20, 30, 40, 50, 90]), 2014, 10)).toBe('October 2014 had 1.7 times the detections of a usual October.')
-    expect(monthFinding(m([10, 20, 30, 40, 50, 90]), 2015, 10)).toBe('No October on record was busier than October 2015.')
-    expect(monthFinding(m([30, 31, 32, 33, 34, 35]), 2012, 10)).toBe('October 2012 was close to a usual October.')
-    expect(monthFinding(m([10, 20, 30, 40, 50, 90]), 2010, 10)).toBe('October 2010 had 25% of the detections of a usual October.')
+    expect(monthFinding(m([10, 20, 30, 40, 50, 90]), 2014, 10)).toBe('October 2014 had 1.7 times the detections of a usual October')
+    expect(monthFinding(m([10, 20, 30, 40, 50, 90]), 2015, 10)).toBe('No October on record was busier than October 2015')
+    expect(monthFinding(m([30, 31, 32, 33, 34, 35]), 2012, 10)).toBe('October 2012 was close to a usual October')
+    expect(monthFinding(m([10, 20, 30, 40, 50, 90]), 2010, 10)).toBe('October 2010 had 25% of the detections of a usual October')
     expect(monthFinding(m([10, 20]), 2010, 10)).toBeNull()
   })
 })
@@ -111,12 +111,12 @@ describe('monthFinding', () => {
 describe('dayFinding', () => {
   const known = 8874
   it('continues the sentence that starts with the date', () => {
-    expect(dayFinding(null)).toBe('has no record in this series.')
-    expect(dayFinding({ value: 0, rank: 5000, known })).toBe('passed without a detection.')
-    expect(dayFinding({ value: 9, rank: 1, known })).toBe('was the busiest of 8,874 days on record.')
-    expect(dayFinding({ value: 9, rank: 9, known })).toBe('was the 9th busiest of 8,874 days on record.')
-    expect(dayFinding({ value: 9, rank: 888, known })).toBe('was busier than 89% of the 8,874 days on record.')
-    expect(dayFinding({ value: 9, rank: 8000, known })).toBe('was quieter than 90% of the 8,874 days on record.')
+    expect(dayFinding(null)).toBe('has no record in this series')
+    expect(dayFinding({ value: 0, rank: 5000, known })).toBe('passed without a detection')
+    expect(dayFinding({ value: 9, rank: 1, known })).toBe('was the busiest of 8,874 days on record')
+    expect(dayFinding({ value: 9, rank: 9, known })).toBe('was the 9th busiest of 8,874 days on record')
+    expect(dayFinding({ value: 9, rank: 888, known })).toBe('was busier than 89% of the 8,874 days on record')
+    expect(dayFinding({ value: 9, rank: 8000, known })).toBe('was quieter than 90% of the 8,874 days on record')
   })
 })
 

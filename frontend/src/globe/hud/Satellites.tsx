@@ -1,10 +1,10 @@
 // What each satellite recorded, and the one number that puts them on a common scale.
 import { useMemo } from 'react'
-import { Info } from '../../components/ui'
+import { Info, LateNote } from '../../components/ui'
 import { ORBITS, PLATFORMS, type Platform } from '../../record/orbit'
 import { SENSOR_DARK, SENSOR_NAME } from '../../stage/colours'
 import { useApp } from '../../state'
-import { cls, fmtNum } from '../../util'
+import { closed, cls, fmtNum } from '../../util'
 import { useHarmonized } from '../columns'
 import { BINS } from '../scene'
 import { useGlobe } from '../store'
@@ -53,6 +53,8 @@ const STATUS: Record<string, { text: string; good: boolean }> = {
 export function Harmonized() {
   const s = useApp(), filter = useMemo(() => ({ platforms: s.platforms, modisMinConf: s.modisMinConf, viirsConf: s.viirsConf, types: s.types, daynight: s.daynight }), [s.platforms, s.modisMinConf, s.viirsConf, s.types, s.daynight])
   const h = useHarmonized({ date: s.date, mode: s.frameMode, aoi: s.aoi, filter }), st = h.status ? STATUS[h.status] : null
+  // the counts above follow the clock, this value cannot: a coefficient holds for a whole day
+  const clock = useGlobe((x) => x.minute !== null), reach = s.frameMode > 1 ? `, sum of ${s.frameMode} days` : clock ? ', for the whole day' : ''
   return (
     <div className="border-t border-white/15 pt-2.5" data-testid="harmonized">
       <div className="flex items-baseline gap-2">
@@ -60,7 +62,7 @@ export function Harmonized() {
         <span className="text-[13px]">Harmonized<Info>Each satellite's count is multiplied by a coefficient that puts it on the scale of MODIS on Aqua, then the satellites with data that day are averaged. It makes years comparable; it does not find fires that no satellite saw. Terra has no eligible fit to Aqua and is not used.</Info></span>
         <span className="num ml-auto text-[19px] font-bold leading-none" data-testid="harmonized-value">{h.loading ? <span className="spinner inline-block" /> : h.value === null ? 'none' : fmtNum(h.value, h.value < 100 ? 1 : 0)}</span>
       </div>
-      <p className="mt-1.5 text-xs leading-snug text-muted">{h.error ? 'The analysis server is not awake yet; this value needs it for own areas and filters.' : <>On the scale of MODIS on Aqua{s.frameMode > 1 ? `, sum of ${s.frameMode} days` : ''}. {st && <span className={st.good ? 'text-ink' : 'text-[#f5cf8b]'}>{st.text}.</span>} {h.source && !h.source.startsWith('this area') && <>Coefficients: {h.source}.</>}</>}</p>
+      <p className="mt-1.5 text-xs leading-snug text-muted">{h.error ? `No value: ${closed(h.error)}` : <>On the scale of MODIS on Aqua{reach}. {h.loading && <LateNote />}{st && <span className={st.good ? 'text-ink' : 'text-[#f5cf8b]'}>{st.text}.</span>} {h.source && !h.source.startsWith('this area') && <>Coefficients: {h.source}.</>}</>}</p>
     </div>
   )
 }

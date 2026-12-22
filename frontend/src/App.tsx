@@ -1,11 +1,13 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
-import { clearCache, setCacheRevision, useLoadProgress, type Inventory, type Region } from './api'
+import { Suspense, lazy, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { clearCache, remember, setCacheRevision, useLoadProgress, type Inventory, type Region } from './api'
 import pkg from '../package.json'
 import { ContextBar } from './components/ContextBar'
 import { BottomNav, Header } from './components/Header'
+import { PageLink } from './components/PageLink'
 import { Loading } from './components/ui'
 import { PageFoot, Views } from './components/Views'
-import { useInventory, useRegions } from './hooks'
+import { inventoryUrl, useInventory, useRegions } from './hooks'
+import { usePacked } from './record/usePacked'
 import { useApp } from './state'
 import { cls, fmtNum } from './util'
 import { WORKSPACES, useView, workspaceOf } from './workspace'
@@ -36,7 +38,7 @@ export default function App() {
   const dataset = total && range ? `NASA FIRMS, ${range[0].slice(0, 4)} to ${range[1].slice(0, 4)}, ${fmtNum(total)} detections` : null
   return (
     <div className="flex h-full flex-col">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[2000] focus:bg-ink focus:p-2 focus:text-bg">Skip to content</a>
+      <a href="#main" onClick={toContent} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[2000] focus:bg-ink focus:p-2 focus:text-bg">Skip to content</a>
       <Header over={s.page === 'story' ? 'opening' : globe || flat ? 'instrument' : null} dataset={dataset} />
       {(globe || (opened.current && !phone())) && <div className={globe ? 'contents' : 'hidden'}><GlobePage active={globe} regions={regions} /></div>}
       {flat && <Suspense fallback={<div className="dark fixed inset-0 bg-bg text-ink" />}><FlatMap regions={regions} /></Suspense>}
@@ -46,11 +48,8 @@ export default function App() {
   )
 }
 
-/** Pages that can draw from the packed record show it at once; the others wait for the analysis server. */
-const NEEDS_SERVER = new Set(['workbench'])
-
 function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inventory | null; error: string | null } }) {
-  const s = useApp(), view = useView(), empty = inv.data?.observations_total === 0, waiting = !inv.data && NEEDS_SERVER.has(s.page)
+  const s = useApp(), view = useView(), empty = inv.data?.observations_total === 0
   return (
     <>
       <ContextBar regions={regions} inventory={inv.data} />
@@ -60,13 +59,12 @@ function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inven
         {inv.error && <div className="mx-auto max-w-[1560px] px-4 pt-6 md:px-8 lg:px-12"><div role="alert" className="note-warn max-w-[80ch] px-3 py-2 text-sm">The analysis server does not answer ({inv.error}). Figures drawn from the packed record still work. Reload this page in a minute for the rest, or start the backend if you run PyroSync yourself.</div></div>}
         <Suspense fallback={<Waiting label="Loading the page" />}>
           {empty && s.page !== 'data' ? <NothingImported />
-            : waiting ? (!inv.error && <Waiting label="Waking the analysis server. The first visit in a while takes up to 20 seconds." />)
-              : s.page === 'data' ? <MethodsPage view={empty ? 'files' : view.metView} regions={regions} />
-                : s.page === 'calendar' ? <CalendarPage />
-                  : s.page === 'history' ? <HistoryPage />
-                    : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
-                      : s.page === 'insights' ? <InsightsPage view={view.insView} />
-                        : <Workbench regions={regions} view={view.wbView} />}
+            : s.page === 'data' ? <MethodsPage view={empty ? 'files' : view.metView} regions={regions} />
+              : s.page === 'calendar' ? <CalendarPage />
+                : s.page === 'history' ? <HistoryPage />
+                  : s.page === 'harmonization' ? <HarmonizationPage regions={regions} />
+                    : s.page === 'insights' ? <InsightsPage view={view.insView} />
+                      : <Workbench regions={regions} view={view.wbView} />}
         </Suspense>
         <PageFoot />
       </main>
@@ -74,30 +72,39 @@ function AnalysisPages({ regions, inv }: { regions: Region[]; inv: { data: Inven
   )
 }
 
+/** Moves the reader, not the address: that names the page. */
+function toContent(e: MouseEvent) {
+  const main = document.getElementById('main')
+  e.preventDefault()
+  main?.setAttribute('tabindex', '-1')
+  main?.focus()
+}
+
 const Waiting = ({ label }: { label: string }) => <div className="mx-auto min-h-[60vh] max-w-[1560px] px-4 pt-12 md:px-8 lg:px-12"><Loading label={label} /></div>
 
 function NothingImported() {
-  const set = useApp((s) => s.set)
   return (
     <div className="mx-auto max-w-[1560px] px-4 pt-12 md:px-8 lg:px-12">
       <h1 className="display text-3xl">No data imported yet</h1>
       <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-muted">Import FIRMS files of MODIS and VIIRS, as CSV or ZIP. Nothing is shown until real observations exist.</p>
-      <button type="button" className="btn btn-primary mt-6" onClick={() => { useView.getState().set({ metView: 'files' }); set({ page: 'data' }) }}>Import FIRMS files</button>
+      <PageLink className="btn btn-primary mt-6" to={{ page: 'data' }} view={{ metView: 'files' }}>Import FIRMS files</PageLink>
     </div>
   )
 }
 
-/** Takes over the range and the satellites of the data that the server holds. */
+/** Takes over the range and the satellites of the data that the server holds; until it answers, the range of the packed record. */
 function useInventoryAdoption(d: Inventory | null) {
-  const [linked] = useState(() => new URLSearchParams(window.location.hash.slice(1)).has('platforms'))
+  const [linked] = useState(() => new URLSearchParams(window.location.hash.slice(1)).has('platforms')), adopted = useRef(false), packed = usePacked()
+  useEffect(() => { if (packed && !useApp.getState().dataRange) useApp.getState().set({ dataRange: [packed.start, packed.end] }) }, [packed])
   useEffect(() => {
     if (!d) return
     const s = useApp.getState()
     setCacheRevision(`${d.dataset_revision}-${d.processing_version}-${d.observations_total}-${d.date_range?.join('_') ?? ''}-${pkg.version}`)
-    if (d.dataset_revision !== s.revision) { clearCache(); s.set({ revision: d.dataset_revision }) }
+    if (d.dataset_revision !== s.revision) { clearCache(); remember(inventoryUrl(d.dataset_revision), d); s.set({ revision: d.dataset_revision }) }
     if (!d.date_range) return
     const [a, b] = d.date_range, patch: Partial<typeof s> = { dataRange: [a, b] }
-    if (!s.dataRange) {
+    if (!adopted.current) {
+      adopted.current = true
       if (s.start < a || s.start > b) patch.start = a
       if (s.end > b || s.end < a) patch.end = b
       if (s.date < a || s.date > b) patch.date = b

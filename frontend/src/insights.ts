@@ -19,6 +19,10 @@ export function insQS(s: AppState, series: InsSeries, start: ISODate, end: ISODa
   return p.toString()
 }
 
+const WIDE = new Set(['region:indonesia', 'region:sumatra', 'region:kalimantan', 'none']) // WIDE in backend/pyrosync/packs.py names the same areas
+/** Size in degrees of the squares in which results per place are counted. */
+export const squareOf = (aoi: string) => (WIDE.has(aoi) ? 0.25 : 0.1)
+
 /** A cell-anomaly window may not start or end on 29 February (the same window must exist in earlier years). */
 export function cellWindow(asOf: ISODate, days: number): [ISODate, ISODate] {
   let end = asOf

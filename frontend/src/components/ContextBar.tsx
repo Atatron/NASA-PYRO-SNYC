@@ -7,7 +7,7 @@ import { SERIES_SHORT, cls } from '../util'
 import { useView } from '../workspace'
 import { AreaOptions, chooseArea } from './AreaSelect'
 import { ExportMenu } from './ExportMenu'
-import { FilterPanel, changedFilters } from './FilterPanel'
+import { FilterPanel, changedFilters, leftOut } from './FilterPanel'
 import { Pick } from './Pick'
 import { RangePick } from './RangePick'
 import { Icon } from './ui'
@@ -50,13 +50,14 @@ export function ContextBar({ regions, inventory }: { regions: Region[]; inventor
   const changed = changedFilters(s)
   if (method) return null // that page works out one example and reads none of these settings
   return (
-    <div className="z-[900] shrink-0 border-b border-line bg-bg" data-testid="context-bar">
+    <div className="print-head z-[900] shrink-0 border-b border-line bg-bg" data-testid="context-bar">
       <div className="mx-auto flex max-w-[1560px] flex-wrap items-center gap-x-1 gap-y-0 px-2 py-2 md:px-6 lg:px-10">
         <Pick label="Area of interest" testid="aoi-select" id="aoi-select" large text={name} value={s.aoi} onChange={chooseArea} className="max-w-[min(100%,24rem)] md:mr-3"><AreaOptions regions={regions} /></Pick>
         <div className={cls('flex flex-wrap items-center gap-x-1 text-[13px] max-md:order-last max-md:w-full', !reads.length && 'hidden')}>
           {reads.includes('series') && <SeriesPick cells={reads.includes('metric')} />}{reads.includes('metric') && <MetricPick />}{reads.includes('range') && <RangePick />}
         </div>
-        <div ref={wrap} className="relative ml-auto flex items-center gap-1 text-[13px]">
+        <p className="hidden w-full text-xs text-muted print:block">{leftOut(s)} Fire detections: NASA FIRMS. PyroSync is an independent prototype, not an official NASA application.</p>
+        <div ref={wrap} className="relative ml-auto flex items-center gap-1 text-[13px] print:hidden">
           <button type="button" className="pick" aria-expanded={open === 'filters'} data-testid="open-filters" onClick={() => setOpen(open === 'filters' ? null : 'filters')}><Icon name="filter" />Filters{changed > 0 && <span className="chip bg-ink text-bg">{changed}</span>}</button>
           {s.page !== 'data' && <button type="button" className="pick" aria-expanded={open === 'export'} data-testid="open-export" onClick={() => setOpen(open === 'export' ? null : 'export')}><Icon name="download" />Export</button>}
           {open === 'filters' && <FilterPanel inventory={inventory} onClose={() => setOpen(null)} />}
