@@ -88,7 +88,7 @@ function drawYear(ctx: CanvasRenderingContext2D, w: number, h: number, y: YearSe
     const t = Math.max(1, Math.min(1, v / y.top) * (base - 4))
     ctx.fillRect(i * bar, base - t, Math.max(0.8, bar - (bar > 2 ? 0.5 : 0.15)), t)
   }
-  ctx.font = '11px "B612", sans-serif'
+  ctx.font = '11px "Hanken Grotesk", sans-serif'
   ctx.fillStyle = 'rgba(242,240,236,.62)'
   const every = w < 420 ? 2 : 1
   for (let m = 0; m < 12; m += every) ctx.fillText(MON3[m], monthStart(year, m) * bar, h - 2)

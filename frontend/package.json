@@ -11,9 +11,8 @@
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.1",
-    "@fontsource/b612": "^5.3.1",
-    "@fontsource/b612-mono": "^5.3.1",
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@fontsource-variable/lora": "^5.3.1",
     "@geoman-io/leaflet-geoman-free": "^2.20.6",
     "echarts": "^6.1.0",
     "leaflet": "^1.9.4",

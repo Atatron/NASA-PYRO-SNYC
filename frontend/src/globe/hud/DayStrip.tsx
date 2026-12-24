@@ -23,7 +23,7 @@ export function DayStrip({ stage }: { stage: Stage | null }) {
   const { ref, width } = useCanvas(({ ctx, width: w, height: h }) => {
     const x = (m: number) => LEFT + (m / 1440) * (w - LEFT), max = bins ? Math.max(1, ...PLATFORMS.flatMap((p) => [...(bins[p] ?? [])])) : 1
     drawNight(ctx, x, h - AXIS, parseISO(date), shape ? [(shape.bbox[0] + shape.bbox[2]) / 2, (shape.bbox[1] + shape.bbox[3]) / 2] : [116, -2])
-    ctx.font = '11px "B612", sans-serif'
+    ctx.font = '11px "Hanken Grotesk", sans-serif'
     ctx.textBaseline = 'alphabetic'
     PLATFORMS.forEach((p, i) => {
       const base = (i + 1) * LANE, lit = on.includes(p), n = passes[p]?.filter((q) => q.t > -6 && q.t < 1446) ?? []

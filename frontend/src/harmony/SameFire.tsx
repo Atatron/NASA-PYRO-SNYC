@@ -49,7 +49,7 @@ function Look({ pixels, name, local }: { pixels: Pixel[] | null; name: string; l
     }
     ctx.fillStyle = getComputedStyle(ctx.canvas).getPropertyValue('--c-ink')
     ctx.fillRect(12, height - 14, 2 * k, 2)
-    ctx.font = '12px "B612", sans-serif'
+    ctx.font = '12px "Hanken Grotesk", sans-serif'
     ctx.fillText('2 km', 12, height - 20)
   }, [pixels, theme])
   return (

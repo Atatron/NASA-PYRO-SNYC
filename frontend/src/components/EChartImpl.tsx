@@ -14,7 +14,7 @@ function look() {
   const { ink, muted, line, faint, panel } = chart, label = { color: muted, fontSize: 12 }, name = { color: muted, fontSize: 12, align: 'left' as const }
   const axis = { axisTick: { show: false }, axisLabel: { ...label, hideOverlap: true }, nameTextStyle: name, nameGap: 12 }
   return {
-    textStyle: { fontFamily: '"B612", sans-serif', fontSize: 12, color: muted },
+    textStyle: { fontFamily: '"Hanken Grotesk", sans-serif', fontSize: 12, color: muted },
     legend: { left: 0, top: 0, itemWidth: 12, itemHeight: 3, itemGap: 18, textStyle: { color: ink, fontSize: 12 }, inactiveColor: line, pageTextStyle: { color: muted }, pageIconColor: ink, pageIconInactiveColor: line },
     tooltip: { backgroundColor: panel, borderColor: line, borderWidth: 1, padding: [7, 10], textStyle: { color: ink, fontSize: 12 }, extraCssText: 'border-radius:2px;box-shadow:none', axisPointer: { lineStyle: { color: muted }, crossStyle: { color: muted }, shadowStyle: { color: faint } } },
     categoryAxis: { ...axis, axisLine: { lineStyle: { color: line } }, splitLine: { show: false } },

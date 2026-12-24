@@ -29,7 +29,7 @@ export interface LabelScene {
   marker: { lon: number; lat: number; radius: number } | null
 }
 
-const FONT = '"B612", system-ui, sans-serif'
+const FONT = '"Hanken Grotesk", system-ui, sans-serif'
 
 export function drawLabels(ctx: CanvasRenderingContext2D, s: LabelScene): void {
   const { width, height } = s.view.lens

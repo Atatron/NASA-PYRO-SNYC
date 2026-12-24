@@ -65,7 +65,7 @@ export function Title({ watch, still, setStill, calm }: { watch: (() => void) | 
       <div className="relative flex min-h-svh flex-col justify-between gap-6 px-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-[4.75rem] md:px-8 md:pb-10 beside:px-12 beside:pt-[6.25rem] short:pt-16">
         <h1 className="display max-w-[14ch] text-[clamp(2.35rem,5.1vw,5rem)] md:max-w-[20ch]">Indonesia’s fires, as five satellites saw them</h1>
         <div className="words over max-w-[25rem] beside:self-end">
-          <p className="text-[15px] leading-relaxed text-ink/95 beside:text-[17px]">PyroSync puts 26 years of NASA fire detections on one globe and one scale, so a day in 2002 can be compared with a day in 2026.</p>
+          <p className="font-display lining-nums text-[15px] leading-relaxed text-ink/95 beside:text-[17px]">PyroSync puts 26 years of NASA fire detections on one globe and one scale, so a day in 2002 can be compared with a day in 2026.</p>
           <div className="mt-5 flex flex-wrap gap-2.5">
             <PageLink to={GLOBE} className="btn btn-primary h-12 px-4 text-sm sm:px-5 sm:text-[15px]" data-testid="open-globe">{watch ? 'Open the globe' : 'Open the map'}</PageLink>
             {watch && <button type="button" className="btn h-12 bg-[rgba(5,7,10,.5)] px-4 text-sm sm:px-5 sm:text-[15px]" onClick={watch} data-testid="watch-day">Watch 7 October 2026</button>}
@@ -112,7 +112,7 @@ function Years({ facts }: { facts: Facts }) {
     <div className="mx-auto max-w-[90rem]">
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
         <div><Head>{one ? '2026 falls behind 2015 and 2006' : 'Counted raw, 2026 is the worst year by far'}</Head>
-          <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed text-ink/90 beside:mt-3">{one ? 'Every day since November 2000 on the scale of MODIS on Aqua. The bright seasons are now years with fire. The index starts with Aqua in July 2002, and 2026 ends on 14 November.'
+          <p className="font-display lining-nums mt-2 max-w-[70ch] text-[15px] leading-relaxed text-ink/90 beside:mt-3">{one ? 'Every day since November 2000 on the scale of MODIS on Aqua. The bright seasons are now years with fire. The index starts with Aqua in July 2002, and 2026 ends on 14 November.'
             : 'Every day since November 2000, all satellites added up. The picture brightens each time a VIIRS satellite joins: 2012, 2018 and 2023.'}</p></div>
         <Seg label="Scale of the picture" value={one ? 1 : 0} onChange={(v) => setOne(v === 1)} options={[{ value: 0, label: 'As counted' }, { value: 1, label: 'On one scale' }]} />
       </div>

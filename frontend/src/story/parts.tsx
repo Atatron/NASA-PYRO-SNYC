@@ -24,7 +24,7 @@ export function Chapter({ id, children, wide = false }: { id: ChapterId; childre
 }
 
 export const Head = ({ children }: { children: ReactNode }) => <h2 className="display text-[clamp(1.9rem,3.6vw,3.25rem)] short:text-[clamp(1.7rem,2.9vw,2.5rem)]">{children}</h2>
-export const Text = ({ children }: { children: ReactNode }) => <p className="mt-3 max-w-[52ch] text-[15px] leading-relaxed text-ink/90 beside:mt-5 beside:text-[17px] short:mt-3 short:text-[15px]">{children}</p>
+export const Text = ({ children }: { children: ReactNode }) => <p className="font-display lining-nums mt-3 max-w-[52ch] text-[15px] leading-relaxed text-ink/90 beside:mt-5 beside:text-[17px] short:mt-3 short:text-[15px]">{children}</p>
 export const Small = ({ children }: { children: ReactNode }) => <p className="mt-3 max-w-[56ch] text-[13px] leading-relaxed text-ink/75 beside:mt-4 short:mt-3">{children}</p>
 
 /** A number set as large as a headline, with what it counts beside or below it. */

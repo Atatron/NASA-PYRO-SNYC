@@ -40,7 +40,7 @@ export function RecordMatrix({ start, values, label, dark, selected, rowHeight =
   const { ref, width } = useCanvas(({ ctx, width: w }) => {
     const c = night ? CHART_DARK : CHART_LIGHT, ramp = night ? RAMP_DARK : RAMP_LIGHT, cw = cellW(w), dpr = Math.min(3, window.devicePixelRatio || 1)
     const px = (v: number) => Math.round(v * dpr) / dpr
-    ctx.font = '12px "B612", sans-serif'
+    ctx.font = '12px "Hanken Grotesk", sans-serif'
     ctx.fillStyle = c.muted
     MONTH_AT.slice(0, 12).forEach((d, m) => { if (cw > 1.4 || m % 2 === 0) ctx.fillText(MON3[m], YEAR_W + d * cw, 11) })
     if (!shown || !values) return

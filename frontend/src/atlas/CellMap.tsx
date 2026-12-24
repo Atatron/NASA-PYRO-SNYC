@@ -83,7 +83,7 @@ export function CellMap<T extends MapCell>({ cells, paint, size, label, tip, onP
     const bar = scaleBar(111.2 / f.k, 120)
     ctx.fillStyle = c.muted
     ctx.fillRect(2, height - 8, bar.px, 2)
-    ctx.font = '12px "B612", sans-serif'
+    ctx.font = '12px "Hanken Grotesk", sans-serif'
     ctx.fillText(`${bar.km} km`, 2, height - 14)
   }, [f, shape, outlines, borders, cells, size, theme])
 
